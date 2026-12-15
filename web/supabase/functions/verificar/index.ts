@@ -240,13 +240,32 @@ interface LinhaMonitor {
 
 const TIMEOUT_MONITOR_MS = 15_000;
 
+// O Monitor Nacional limita 120 req/min POR IP, e IPs de datacenter (Supabase,
+// GitHub, Cloudflare) são compartilhados com muita gente — a cota às vezes
+// chega esgotada e ele devolve 429. Mas o 429 vem com Retry-After de poucos
+// segundos (a janela é de 1 min): esperar o tempo indicado e tentar de novo
+// resolve quase sempre. Teto de espera pra não estourar o tempo da function.
+const MAX_TENTATIVAS_429 = 3;
+const ESPERA_MAXIMA_429_S = 20;
+
 async function buscarJson(url: string): Promise<unknown> {
-  const resp = await fetch(url, {
-    headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-    signal: AbortSignal.timeout(TIMEOUT_MONITOR_MS),
-  });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return await resp.json();
+  for (let tentativa = 1; ; tentativa++) {
+    const resp = await fetch(url, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+      signal: AbortSignal.timeout(TIMEOUT_MONITOR_MS),
+    });
+
+    if (resp.status === 429 && tentativa < MAX_TENTATIVAS_429) {
+      await resp.body?.cancel();
+      const indicado = Number(resp.headers.get("retry-after") ?? resp.headers.get("x-ratelimit-reset") ?? "5");
+      const espera = Math.min(Number.isFinite(indicado) && indicado > 0 ? indicado + 1 : 5, ESPERA_MAXIMA_429_S);
+      await new Promise((r) => setTimeout(r, espera * 1000));
+      continue;
+    }
+
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}${tentativa > 1 ? ` (após ${tentativa} tentativas)` : ""}`);
+    return await resp.json();
+  }
 }
 
 // Webmania (monitorsefaz.webmaniabr.com) — página de status hospedada no

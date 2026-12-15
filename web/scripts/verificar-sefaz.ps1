@@ -275,8 +275,25 @@ function Formatar-DataIso($valor) {
   return [string]$valor
 }
 
+# O Monitor Nacional limita 120 req/min POR IP; IPs de datacenter são
+# compartilhados e a cota às vezes chega esgotada (HTTP 429). O 429 vem com
+# Retry-After de poucos segundos — espera o indicado e tenta de novo.
 function Obter-Json([string]$uri) {
-  return Invoke-RestMethod -Uri $uri -UseBasicParsing -TimeoutSec 15 -Headers @{ "User-Agent" = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CoalaVerifica/1.0"; "Accept" = "application/json" }
+  $maxTentativas = 3
+  for ($tentativa = 1; ; $tentativa++) {
+    try {
+      return Invoke-RestMethod -Uri $uri -UseBasicParsing -TimeoutSec 15 -Headers @{ "User-Agent" = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CoalaVerifica/1.0"; "Accept" = "application/json" }
+    } catch {
+      $resposta = $_.Exception.Response
+      if (-not $resposta -or [int]$resposta.StatusCode -ne 429 -or $tentativa -ge $maxTentativas) { throw }
+
+      $indicado = 0
+      $cabecalho = $resposta.Headers["Retry-After"]
+      if (-not $cabecalho) { $cabecalho = $resposta.Headers["X-Ratelimit-Reset"] }
+      if (-not [int]::TryParse([string]$cabecalho, [ref]$indicado) -or $indicado -le 0) { $indicado = 4 }
+      Start-Sleep -Seconds ([Math]::Min($indicado + 1, 30))
+    }
+  }
 }
 
 function Enviar-Monitores([string]$fonte, $linhas) {
