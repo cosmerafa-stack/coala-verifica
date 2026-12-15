@@ -144,8 +144,109 @@ async function carregarStatus() {
     console.error(e);
   }
 
-  await atualizarStatusGeral();
+  const monitores = await carregarMonitoresExternos();
+  await atualizarStatusGeral(monitores);
   await atualizarDowndetector();
+  preencherTabelaMonitores(monitores);
+}
+
+// ---------- monitores externos independentes ----------
+
+const FONTES_MONITOR = ["Webmania", "Monitor Nacional DF-e", "Tecnospeed"];
+const DOCUMENTOS_MONITOR = [
+  { codigo: "NFe", rotulo: "NF-e" },
+  { codigo: "NFCe", rotulo: "NFC-e" },
+  { codigo: "CTe", rotulo: "CT-e" },
+  { codigo: "MDFe", rotulo: "MDF-e" },
+];
+const ROTULO_ESTADO_MONITOR = {
+  ok: "OK",
+  lento: "Lento",
+  instavel: "Instável",
+  fora: "Fora do ar",
+  manutencao: "Manutenção",
+  desconhecido: "Indefinido",
+};
+// A coleta roda a cada ~2 min; passou bem disso sem atualizar, a fonte parou
+// de responder — mostra "sem dados recentes" em vez de um estado velho como atual.
+const VALIDADE_MONITOR_MS = 10 * 60 * 1000;
+
+async function carregarMonitoresExternos() {
+  try {
+    return await supabaseGet("monitores_externos?select=*");
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}
+
+function monitorEstaFresco(m) {
+  return Date.now() - new Date(m.verificado_em).getTime() <= VALIDADE_MONITOR_MS;
+}
+
+function formatarHora(iso) {
+  return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+// Documentos que pelo menos 2 monitores independentes (com dado fresco)
+// apontam como fora do ar/instáveis. Exigir 2 evita alarme falso quando um
+// monitor sozinho tem um soluço; "lento" não conta como problema.
+function documentosComProblemaExterno(monitores) {
+  if (!monitores) return [];
+  return DOCUMENTOS_MONITOR.filter(({ codigo }) => {
+    const ruins = monitores.filter(
+      (m) => m.documento === codigo && monitorEstaFresco(m) && (m.estado === "fora" || m.estado === "instavel")
+    );
+    return ruins.length >= 2;
+  }).map((d) => d.rotulo);
+}
+
+function preencherTabelaMonitores(monitores) {
+  const corpo = document.querySelector("#tabelaMonitores tbody");
+  corpo.innerHTML = "";
+
+  if (!monitores) {
+    corpo.innerHTML = `<tr><td colspan="4" class="texto-apagado">Não foi possível carregar os monitores agora — nova tentativa em ~2 min.</td></tr>`;
+    return;
+  }
+
+  // Monta com textContent (nunca innerHTML) porque o "detalhe" vem de sites de
+  // terceiros — evita que um texto malicioso vindo deles vire HTML/script aqui.
+  for (const { codigo, rotulo } of DOCUMENTOS_MONITOR) {
+    const linha = document.createElement("tr");
+    const celulaDoc = document.createElement("td");
+    celulaDoc.textContent = rotulo;
+    linha.appendChild(celulaDoc);
+
+    for (const fonte of FONTES_MONITOR) {
+      const celula = document.createElement("td");
+      const selo = document.createElement("span");
+      const bolinha = document.createElement("span");
+      bolinha.className = "bolinha-mini";
+      const texto = document.createElement("span");
+      selo.append(bolinha, texto);
+
+      const m = monitores.find((x) => x.fonte === fonte && x.documento === codigo);
+      if (!m) {
+        selo.className = "selo-monitor sem-dados";
+        texto.textContent = "—";
+        selo.title = `${fonte} não monitora ${rotulo} na Bahia (ou ainda não houve leitura).`;
+      } else if (!monitorEstaFresco(m)) {
+        selo.className = "selo-monitor sem-dados";
+        texto.textContent = "Sem dados recentes";
+        selo.title = `Última leitura com sucesso às ${formatarHora(m.verificado_em)} — a fonte não respondeu desde então.\nÚltimo estado: ${ROTULO_ESTADO_MONITOR[m.estado] || m.estado}${m.detalhe ? " — " + m.detalhe : ""}`;
+      } else {
+        selo.className = `selo-monitor ${m.estado === "desconhecido" ? "sem-dados" : m.estado}`;
+        texto.textContent = ROTULO_ESTADO_MONITOR[m.estado] || m.estado;
+        const leitura = m.atualizado_na_fonte ? `Leitura do monitor às ${formatarHora(m.atualizado_na_fonte)}` : `Consultado às ${formatarHora(m.verificado_em)}`;
+        selo.title = [m.detalhe, leitura].filter(Boolean).join("\n");
+      }
+
+      celula.appendChild(selo);
+      linha.appendChild(celula);
+    }
+    corpo.appendChild(linha);
+  }
 }
 
 async function atualizarDowndetector() {
@@ -261,17 +362,24 @@ function atualizarGrafico(pontos) {
 
 let problemaConhecido = null; // null = ainda não temos uma leitura de referência
 
-async function atualizarStatusGeral() {
+async function atualizarStatusGeral(monitores) {
   const bolinha = document.getElementById("bolinhaGeral");
   const texto = document.getElementById("textoStatusGeral");
   const ultimaVerificacao = document.getElementById("ultimaVerificacao");
   try {
     const disp = await supabaseGet("disponibilidade_oficial?select=*&order=verificado_em.desc&limit=30");
-    const temProblema = disp.some((d) => d.cor !== "verde");
+    const problemaOficial = disp.some((d) => d.cor !== "verde");
+    // A página oficial demora a refletir quedas (já mostrou tudo verde com a
+    // NF-e da BA fora do ar há quase um dia), então os monitores independentes
+    // também contam — com consenso de pelo menos 2 deles por documento.
+    const docsComProblema = documentosComProblemaExterno(monitores);
+    const temProblema = problemaOficial || docsComProblema.length > 0;
     bolinha.className = "bolinha " + (temProblema ? "problema" : "ok");
-    texto.textContent = temProblema
-      ? "Instabilidade detectada para a Bahia"
-      : "Tudo certo na Bahia!";
+    texto.textContent = !temProblema
+      ? "Tudo certo na Bahia!"
+      : docsComProblema.length > 0
+        ? `Instabilidade na Bahia: ${docsComProblema.join(", ")}`
+        : "Instabilidade detectada para a Bahia";
 
     if (disp.length > 0) {
       const maisRecente = disp.reduce((a, b) => (a.verificado_em > b.verificado_em ? a : b));

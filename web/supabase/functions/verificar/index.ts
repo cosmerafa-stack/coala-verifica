@@ -216,6 +216,222 @@ async function verificarSped(resultado: Resultado) {
   }
 }
 
+// ---------- monitores externos independentes (Sefaz-BA) ----------
+//
+// A página oficial de disponibilidade (nfe.fazenda.gov.br) demora a refletir
+// quedas — já mostrou "tudo verde" com a NF-e da BA totalmente fora do ar há
+// mais de 20h. Esses três monitores consultam o webservice de autorização de
+// verdade e expõem o resultado em JSON (API usada pelas próprias páginas deles,
+// não scraping de HTML), então são fontes rápidas e estáveis. Cada fonte é
+// independente: se uma falhar, as outras continuam sendo gravadas, e a que
+// falhou fica com verificado_em antigo (o site mostra "sem dados recentes").
+
+type Documento = "NFe" | "NFCe" | "CTe" | "MDFe";
+type EstadoMonitor = "ok" | "lento" | "instavel" | "fora" | "manutencao" | "desconhecido";
+
+interface LinhaMonitor {
+  fonte: string;
+  documento: Documento;
+  estado: EstadoMonitor;
+  detalhe: string | null;
+  atualizado_na_fonte: string | null;
+  verificado_em: string;
+}
+
+const TIMEOUT_MONITOR_MS = 15_000;
+
+async function buscarJson(url: string): Promise<unknown> {
+  const resp = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+    signal: AbortSignal.timeout(TIMEOUT_MONITOR_MS),
+  });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return await resp.json();
+}
+
+// Webmania (monitorsefaz.webmaniabr.com) — página de status hospedada no
+// Instatus. Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e, CT-e e
+// MDF-e são autorizados pela SVRS (Sefaz Virtual do RS).
+const WEBMANIA_COMPONENTES: Record<Documento, { grupo: string; nomes: string[] }> = {
+  NFe: { grupo: "Autorizadores de NF-e", nomes: ["BA"] },
+  NFCe: { grupo: "Autorizadores de NFC-e", nomes: ["BA", "SVRS"] },
+  CTe: { grupo: "Autorizadores de CT-e", nomes: ["BA", "SVRS"] },
+  MDFe: { grupo: "Autorizadores de MDF-e", nomes: ["BA", "SVRS"] },
+};
+
+const WEBMANIA_ESTADO: Record<string, EstadoMonitor> = {
+  OPERATIONAL: "ok",
+  DEGRADEDPERFORMANCE: "lento",
+  PARTIALOUTAGE: "instavel",
+  MAJOROUTAGE: "fora",
+  UNDERMAINTENANCE: "manutencao",
+};
+
+interface ComponenteInstatus {
+  name: string;
+  status: string;
+  group: { name: string } | null;
+  activeIncidents?: { name: string }[];
+}
+
+async function coletarWebmania(agora: string): Promise<LinhaMonitor[]> {
+  const dados = (await buscarJson("https://monitorsefaz.webmaniabr.com/v2/components.json")) as {
+    components: ComponenteInstatus[];
+  };
+
+  const linhas: LinhaMonitor[] = [];
+  for (const [documento, { grupo, nomes }] of Object.entries(WEBMANIA_COMPONENTES) as [Documento, typeof WEBMANIA_COMPONENTES[Documento]][]) {
+    let componente: ComponenteInstatus | undefined;
+    for (const nome of nomes) {
+      componente = dados.components.find((c) => c.group?.name === grupo && c.name === nome);
+      if (componente) break;
+    }
+    if (!componente) continue;
+
+    const incidente = componente.activeIncidents?.[0]?.name;
+    linhas.push({
+      fonte: "Webmania",
+      documento,
+      estado: WEBMANIA_ESTADO[componente.status] ?? "desconhecido",
+      detalhe: [`Autorizador: ${componente.name}`, incidente].filter(Boolean).join(" — "),
+      atualizado_na_fonte: null,
+      verificado_em: agora,
+    });
+  }
+  return linhas;
+}
+
+// Monitor Nacional DF-e (monitornacionaldfe.com.br) — environment=1 é produção.
+const MONITOR_NACIONAL_DOCUMENTO: Record<string, Documento> = {
+  NFE: "NFe",
+  NFCE: "NFCe",
+  CTE: "CTe",
+  MDFE: "MDFe",
+};
+
+const MONITOR_NACIONAL_ESTADO: Record<string, EstadoMonitor> = {
+  operational: "ok",
+  degraded: "lento",
+  warning: "instavel",
+  unavailable: "fora",
+  maintenance: "manutencao",
+  unknown: "desconhecido",
+};
+
+interface DocumentoMonitorNacional {
+  document: string;
+  authorizerName: string;
+  state: string;
+  xmotivo: string | null;
+  latencyObservedMs: number | null;
+  lastCheckAt: string | null;
+  inContingency: boolean;
+  contingencyName: string | null;
+}
+
+async function coletarMonitorNacional(agora: string): Promise<LinhaMonitor[]> {
+  const dados = (await buscarJson(
+    "https://monitornacionaldfe.com.br/api/uf/BA/documents?environment=1",
+  )) as DocumentoMonitorNacional[];
+
+  const linhas: LinhaMonitor[] = [];
+  for (const item of dados) {
+    const documento = MONITOR_NACIONAL_DOCUMENTO[item.document];
+    if (!documento) continue;
+
+    const partes = [item.authorizerName];
+    if (item.xmotivo) partes.push(item.xmotivo);
+    if (item.latencyObservedMs != null) partes.push(`${item.latencyObservedMs} ms`);
+    if (item.inContingency && item.contingencyName) partes.push(`em contingência: ${item.contingencyName}`);
+
+    linhas.push({
+      fonte: "Monitor Nacional DF-e",
+      documento,
+      estado: MONITOR_NACIONAL_ESTADO[item.state] ?? "desconhecido",
+      detalhe: partes.join(" — "),
+      atualizado_na_fonte: item.lastCheckAt,
+      verificado_em: agora,
+    });
+  }
+  return linhas;
+}
+
+// Tecnospeed (monitor.tecnospeed.com.br) — status numérico com a mesma escala
+// de tempo de resposta usada no resto do projeto. Não monitora MDF-e na BA
+// (retorna lista vazia), então esse documento simplesmente não aparece.
+const TECNOSPEED_DOCUMENTOS: Record<Documento, string> = {
+  NFe: "nfe",
+  NFCe: "nfce",
+  CTe: "cte",
+  MDFe: "mdfe",
+};
+
+const TECNOSPEED_ESTADO: Record<number, { estado: EstadoMonitor; rotulo: string }> = {
+  1: { estado: "ok", rotulo: "Normal (até 2s)" },
+  2: { estado: "lento", rotulo: "Lento (até 5s)" },
+  3: { estado: "instavel", rotulo: "Muito lento (até 30s)" },
+  4: { estado: "fora", rotulo: "Timeout (acima de 30s)" },
+  5: { estado: "fora", rotulo: "Erro" },
+};
+
+interface LeituraTecnospeed {
+  status: number;
+  datahora: string;
+  tempo: number | null;
+  erro: string | null;
+}
+
+async function coletarTecnospeed(agora: string): Promise<LinhaMonitor[]> {
+  const linhas: LinhaMonitor[] = [];
+  for (const [documento, codigo] of Object.entries(TECNOSPEED_DOCUMENTOS) as [Documento, string][]) {
+    const dados = (await buscarJson(
+      `https://monitor.tecnospeed.com.br/monitores?current=true&worker_id=sefaz_${codigo}_envio_BA`,
+    )) as LeituraTecnospeed[];
+    const leitura = dados[0];
+    if (!leitura) continue;
+
+    const mapeado = TECNOSPEED_ESTADO[leitura.status] ?? { estado: "desconhecido" as EstadoMonitor, rotulo: `status ${leitura.status}` };
+    const partes = [mapeado.rotulo];
+    if (leitura.tempo != null) partes.push(`${leitura.tempo} ms`);
+    if (leitura.erro) partes.push(leitura.erro);
+
+    linhas.push({
+      fonte: "Tecnospeed",
+      documento,
+      estado: mapeado.estado,
+      detalhe: partes.join(" — "),
+      atualizado_na_fonte: leitura.datahora,
+      verificado_em: agora,
+    });
+  }
+  return linhas;
+}
+
+async function verificarMonitoresExternos(resultado: Resultado) {
+  const agora = new Date().toISOString();
+  const fontes: [string, (agora: string) => Promise<LinhaMonitor[]>][] = [
+    ["Webmania", coletarWebmania],
+    ["Monitor Nacional DF-e", coletarMonitorNacional],
+    ["Tecnospeed", coletarTecnospeed],
+  ];
+
+  await Promise.all(
+    fontes.map(async ([nome, coletar]) => {
+      try {
+        const linhas = await coletar(agora);
+        if (linhas.length === 0) {
+          resultado.erros.push(`${nome}: nenhum dado da BA encontrado na resposta`);
+          return;
+        }
+        const { error } = await supabase.from("monitores_externos").upsert(linhas, { onConflict: "fonte,documento" });
+        if (error) resultado.erros.push(`${nome} upsert: ${error.message}`);
+      } catch (ex) {
+        resultado.erros.push(`${nome}: ${(ex as Error).message}`);
+      }
+    }),
+  );
+}
+
 // ---------- throttle ----------
 
 // Essa function é pública (verify_jwt=false, precisa ser chamada pelo pg_cron
@@ -279,6 +495,9 @@ Deno.serve(async (req) => {
 
   const resultado: Resultado = { notas: 0, erros: [] };
 
+  // Primeiro (e mais rápido): status de disponibilidade é o que mais importa
+  // estar fresco; as notas técnicas abaixo dependem de sites mais lentos.
+  await verificarMonitoresExternos(resultado);
   await verificarMdfe(resultado);
   await verificarNfse(resultado);
   await verificarSped(resultado);

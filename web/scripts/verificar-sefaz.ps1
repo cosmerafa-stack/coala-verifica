@@ -259,7 +259,135 @@ function Verificar-Resposta([string]$documento, [string]$url) {
   }
 }
 
+# ---------- monitores externos independentes (Sefaz-BA) ----------
+# Mesma coleta que a Edge Function "verificar" faz (Webmania, Monitor Nacional
+# DF-e e Tecnospeed), repetida aqui de propósito: o Monitor Nacional limita a
+# 120 requisições/min POR IP, e o IP de saída do Supabase é compartilhado com
+# muitos outros projetos — lá ele devolve HTTP 429 com frequência. O runner do
+# GitHub usa outro IP (que muda a cada execução), então cada fonte passa a ter
+# dois caminhos independentes; quem conseguir primeiro atualiza a linha.
+
+$totalMonitores = 0
+
+function Formatar-DataIso($valor) {
+  if ($null -eq $valor -or $valor -eq "") { return $null }
+  if ($valor -is [datetime]) { return $valor.ToUniversalTime().ToString("o") }
+  return [string]$valor
+}
+
+function Obter-Json([string]$uri) {
+  return Invoke-RestMethod -Uri $uri -UseBasicParsing -TimeoutSec 15 -Headers @{ "User-Agent" = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CoalaVerifica/1.0"; "Accept" = "application/json" }
+}
+
+function Enviar-Monitores([string]$fonte, $linhas) {
+  if ($linhas.Count -eq 0) {
+    $erros.Add("$fonte`: nenhum dado da BA encontrado na resposta")
+    return
+  }
+  Enviar-Supabase "monitores_externos?on_conflict=fonte,documento" (ConvertTo-JsonArray $linhas) "resolution=merge-duplicates,return=minimal"
+  $script:totalMonitores += $linhas.Count
+}
+
+function Verificar-Webmania([string]$agora) {
+  try {
+    $dados = Obter-Json "https://monitorsefaz.webmaniabr.com/v2/components.json"
+    # Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e, CT-e e MDF-e pela SVRS.
+    $mapa = [ordered]@{
+      "NFe"  = @{ grupo = "Autorizadores de NF-e";  nomes = @("BA") }
+      "NFCe" = @{ grupo = "Autorizadores de NFC-e"; nomes = @("BA", "SVRS") }
+      "CTe"  = @{ grupo = "Autorizadores de CT-e";  nomes = @("BA", "SVRS") }
+      "MDFe" = @{ grupo = "Autorizadores de MDF-e"; nomes = @("BA", "SVRS") }
+    }
+    $estados = @{ "OPERATIONAL" = "ok"; "DEGRADEDPERFORMANCE" = "lento"; "PARTIALOUTAGE" = "instavel"; "MAJOROUTAGE" = "fora"; "UNDERMAINTENANCE" = "manutencao" }
+
+    $linhas = @()
+    foreach ($documento in $mapa.Keys) {
+      $alvo = $mapa[$documento]
+      $componente = $null
+      foreach ($nome in $alvo.nomes) {
+        $componente = @($dados.components) | Where-Object { $_.group -and $_.group.name -eq $alvo.grupo -and $_.name -eq $nome } | Select-Object -First 1
+        if ($componente) { break }
+      }
+      if (-not $componente) { continue }
+
+      $estado = $estados[[string]$componente.status]
+      if (-not $estado) { $estado = "desconhecido" }
+      $detalhe = "Autorizador: $($componente.name)"
+      $incidente = @($componente.activeIncidents) | Select-Object -First 1
+      if ($incidente -and $incidente.name) { $detalhe += " — $($incidente.name)" }
+
+      $linhas += [ordered]@{ fonte = "Webmania"; documento = $documento; estado = $estado; detalhe = $detalhe; atualizado_na_fonte = $null; verificado_em = $agora }
+    }
+    Enviar-Monitores "Webmania" $linhas
+  } catch {
+    $erros.Add("Webmania: $($_.Exception.Message)")
+  }
+}
+
+function Verificar-MonitorNacional([string]$agora) {
+  try {
+    $dados = Obter-Json "https://monitornacionaldfe.com.br/api/uf/BA/documents?environment=1"
+    $documentos = @{ "NFE" = "NFe"; "NFCE" = "NFCe"; "CTE" = "CTe"; "MDFE" = "MDFe" }
+    $estados = @{ "operational" = "ok"; "degraded" = "lento"; "warning" = "instavel"; "unavailable" = "fora"; "maintenance" = "manutencao"; "unknown" = "desconhecido" }
+
+    $linhas = @()
+    foreach ($item in @($dados)) {
+      $documento = $documentos[[string]$item.document]
+      if (-not $documento) { continue }
+
+      $estado = $estados[[string]$item.state]
+      if (-not $estado) { $estado = "desconhecido" }
+      $partes = @([string]$item.authorizerName)
+      if ($item.xmotivo) { $partes += [string]$item.xmotivo }
+      if ($null -ne $item.latencyObservedMs) { $partes += "$($item.latencyObservedMs) ms" }
+      if ($item.inContingency -and $item.contingencyName) { $partes += "em contingência: $($item.contingencyName)" }
+
+      $linhas += [ordered]@{ fonte = "Monitor Nacional DF-e"; documento = $documento; estado = $estado; detalhe = ($partes -join " — "); atualizado_na_fonte = (Formatar-DataIso $item.lastCheckAt); verificado_em = $agora }
+    }
+    Enviar-Monitores "Monitor Nacional DF-e" $linhas
+  } catch {
+    $erros.Add("Monitor Nacional DF-e: $($_.Exception.Message)")
+  }
+}
+
+function Verificar-Tecnospeed([string]$agora) {
+  try {
+    $codigos = [ordered]@{ "NFe" = "nfe"; "NFCe" = "nfce"; "CTe" = "cte"; "MDFe" = "mdfe" }
+    $estados = @{
+      1 = @("ok", "Normal (até 2s)")
+      2 = @("lento", "Lento (até 5s)")
+      3 = @("instavel", "Muito lento (até 30s)")
+      4 = @("fora", "Timeout (acima de 30s)")
+      5 = @("fora", "Erro")
+    }
+
+    $linhas = @()
+    foreach ($documento in $codigos.Keys) {
+      # Tecnospeed não monitora MDF-e na BA (devolve lista vazia) — esse documento só não aparece.
+      $leitura = @(Obter-Json "https://monitor.tecnospeed.com.br/monitores?current=true&worker_id=sefaz_$($codigos[$documento])_envio_BA") | Select-Object -First 1
+      if (-not $leitura) { continue }
+
+      $mapeado = $estados[[int]$leitura.status]
+      if (-not $mapeado) { $mapeado = @("desconhecido", "status $($leitura.status)") }
+      $partes = @($mapeado[1])
+      if ($null -ne $leitura.tempo) { $partes += "$($leitura.tempo) ms" }
+      if ($leitura.erro) { $partes += [string]$leitura.erro }
+
+      $linhas += [ordered]@{ fonte = "Tecnospeed"; documento = $documento; estado = $mapeado[0]; detalhe = ($partes -join " — "); atualizado_na_fonte = (Formatar-DataIso $leitura.datahora); verificado_em = $agora }
+    }
+    Enviar-Monitores "Tecnospeed" $linhas
+  } catch {
+    $erros.Add("Tecnospeed: $($_.Exception.Message)")
+  }
+}
+
 # ---------- execução ----------
+
+# Monitores externos primeiro: são rápidos e é o dado que mais importa estar fresco.
+$agoraUtc = (Get-Date).ToUniversalTime().ToString("o")
+Verificar-Webmania $agoraUtc
+Verificar-MonitorNacional $agoraUtc
+Verificar-Tecnospeed $agoraUtc
 
 Verificar-Disponibilidade "NFe / NFCe" "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx" "BA"
 Verificar-Disponibilidade "CTe" "https://www.cte.fazenda.gov.br/portal/disponibilidade.aspx" "SVRS"
@@ -278,6 +406,7 @@ $resultado = [ordered]@{
   manuais         = $totalManuais
   disponibilidade = $totalDisponibilidade
   resposta        = $totalResposta
+  monitores       = $totalMonitores
   erros           = $erros
 }
 $resultado | ConvertTo-Json -Depth 5

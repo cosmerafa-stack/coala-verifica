@@ -247,6 +247,22 @@ th { color: var(--texto-apagado); font-weight: 600; font-size: 0.8rem; text-tran
 .grafico-container { background: var(--fundo-grafico); border-radius: 8px; padding: 12px; }
 
 .downdetector-status { display: flex; align-items: center; gap: 10px; }
+
+.tabela-monitores th a { color: var(--texto-apagado); text-decoration: none; border-bottom: 1px dotted var(--texto-apagado); }
+.tabela-monitores th a:hover { color: var(--texto); }
+.tabela-monitores td:first-child { font-weight: 600; }
+.selo-monitor { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; cursor: help; }
+.selo-monitor .bolinha-mini { width: 9px; height: 9px; border-radius: 50%; background: var(--texto-apagado); flex-shrink: 0; }
+.selo-monitor.ok { color: var(--destaque); }
+.selo-monitor.ok .bolinha-mini { background: var(--destaque); }
+.selo-monitor.lento { color: var(--amarelo); }
+.selo-monitor.lento .bolinha-mini { background: var(--amarelo); }
+.selo-monitor.instavel, .selo-monitor.manutencao { color: var(--laranja); }
+.selo-monitor.instavel .bolinha-mini, .selo-monitor.manutencao .bolinha-mini { background: var(--laranja); }
+.selo-monitor.fora { color: var(--vermelho); }
+.selo-monitor.fora .bolinha-mini { background: var(--vermelho); }
+.selo-monitor.sem-dados { color: var(--texto-apagado); font-weight: 400; }
+.nota-monitores { margin: 10px 0 0; font-size: 0.8rem; }
 .lista-comentarios {
   margin: 12px 0 0;
   padding: 0;
