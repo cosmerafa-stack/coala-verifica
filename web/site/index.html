@@ -83,20 +83,19 @@
             <tr><td colspan="4" class="texto-apagado">Carregando...</td></tr>
           </tbody>
         </table>
-        <p class="texto-apagado nota-monitores">Passe o mouse sobre um status pra ver o detalhe (autorizador, tempo de resposta, desde quando está assim). Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e, CT-e e MDF-e pela SVRS.</p>
+        <p class="texto-apagado nota-monitores">Passe o mouse sobre um status pra ver o detalhe (autorizador, tempo de resposta, desde quando está assim). Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e e MDF-e pela SVRS.</p>
       </div>
 
       <div class="abas-documento">
         <button class="aba-doc ativa" data-doc="NFe">NFe</button>
         <button class="aba-doc" data-doc="NFCe">NFCe</button>
-        <button class="aba-doc" data-doc="CTe">CTe</button>
         <button class="aba-doc" data-doc="MDFe">MDFe</button>
         <button class="aba-doc" data-doc="NFSe">NFSe</button>
         <button class="aba-doc-historico" id="botaoHistoricoInstabilidade" type="button">📋 Histórico de Instabilidade</button>
       </div>
 
       <div class="cartao">
-        <h2>Disponibilidade oficial <small>(dados de nfe.fazenda.gov.br / cte.fazenda.gov.br — verificado a cada ~2 min)</small></h2>
+        <h2>Disponibilidade oficial <small>(dados de nfe.fazenda.gov.br — verificado a cada ~2 min)</small></h2>
         <p class="aviso-fonte-oficial">⚠️ A página oficial costuma demorar a refletir quedas — já mostrou tudo verde com a NF-e da Bahia fora do ar. Para saber se está funcionando agora, confie primeiro nos monitores independentes acima.</p>
         <table class="tabela-servicos" id="tabelaServicos">
           <thead><tr><th>Serviço</th><th>Status</th></tr></thead>
@@ -209,7 +208,6 @@
             <option value="">Todas</option>
             <option value="NFe">NFe</option>
             <option value="NFCe">NFCe</option>
-            <option value="CTe">CTe</option>
             <option value="MDFe">MDFe</option>
             <option value="NFSe">NFSe</option>
           </select>
@@ -238,7 +236,7 @@
   </div>
 
   <footer>
-    <p>Verificador Coala — dados oficiais de nfe.fazenda.gov.br, cte.fazenda.gov.br, gov.br/nfse e SPED. Todas as fontes são verificadas e a tela é recarregada a cada ~2 min.</p>
+    <p>Verificador Coala — dados oficiais de nfe.fazenda.gov.br, gov.br/nfse e SPED. Todas as fontes são verificadas e a tela é recarregada a cada ~2 min.</p>
   </footer>
 
   <script src="config.js"></script>

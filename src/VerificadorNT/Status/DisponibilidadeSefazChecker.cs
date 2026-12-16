@@ -15,10 +15,8 @@ public static class DisponibilidadeSefazChecker
     public static readonly DocumentoMonitorado NfeNfce = new(
         "NFe / NFCe", "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx", "BA");
 
-    public static readonly DocumentoMonitorado Cte = new(
-        "CTe", "https://www.cte.fazenda.gov.br/portal/disponibilidade.aspx", "SVRS");
-
-    public static readonly IReadOnlyList<DocumentoMonitorado> Documentos = [NfeNfce, Cte];
+    // CT-e foi retirado do Verificador (pedido do usuário).
+    public static readonly IReadOnlyList<DocumentoMonitorado> Documentos = [NfeNfce];
 
     public static async Task<DisponibilidadeResultado> VerificarAsync(
         HttpClient http, DocumentoMonitorado documento, CancellationToken ct)

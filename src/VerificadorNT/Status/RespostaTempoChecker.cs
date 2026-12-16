@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace VerificadorNT.Status;
 
 /// <summary>
-/// Mede o tempo de resposta real dos webservices oficiais de NFe, NFCe e CTe da Bahia,
+/// Mede o tempo de resposta real dos webservices oficiais de NFe e NFCe da Bahia,
 /// no mesmo espírito de monitores como o da TecnoSpeed. Esses webservices de produção
 /// exigem certificado digital para operações de negócio, então qualquer chamada nossa sem
 /// certificado recebe HTTP 403 — mas o tempo até essa resposta chegar já indica se o
@@ -12,16 +12,17 @@ namespace VerificadorNT.Status;
 /// </summary>
 public static class RespostaTempoChecker
 {
-    // Bahia usa autorizador próprio para NFe/NFCe (mesma infraestrutura para os dois modelos)
-    // e a SVRS (Sefaz Virtual do RS) como autorizadora de CTe.
-    private const string UrlNfeNfce = "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx";
-    private const string UrlCte = "https://cte.svrs.rs.gov.br/ws/CTeStatusServicoV4/CTeStatusServicoV4.asmx";
+    // Na Bahia a NF-e é autorizada pela própria Sefaz-BA, mas a NFC-e é autorizada
+    // pela SVRS (Sefaz Virtual do RS) — antes a NFC-e era medida no servidor da NF-e
+    // por engano, e o gráfico de NFC-e só repetia o da NF-e.
+    // CT-e foi retirado do Verificador (pedido do usuário).
+    private const string UrlNfe = "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx";
+    private const string UrlNfce = "https://nfce.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx";
 
-    public static readonly DocumentoResposta Nfe = new("NFe", UrlNfeNfce);
-    public static readonly DocumentoResposta Nfce = new("NFCe", UrlNfeNfce);
-    public static readonly DocumentoResposta Cte = new("CTe", UrlCte);
+    public static readonly DocumentoResposta Nfe = new("NFe", UrlNfe);
+    public static readonly DocumentoResposta Nfce = new("NFCe", UrlNfce);
 
-    public static readonly IReadOnlyList<DocumentoResposta> Documentos = [Nfe, Nfce, Cte];
+    public static readonly IReadOnlyList<DocumentoResposta> Documentos = [Nfe, Nfce];
 
     public static async Task<RespostaTempo> VerificarAsync(HttpClient http, string url, CancellationToken ct)
     {

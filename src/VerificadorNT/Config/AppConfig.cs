@@ -8,7 +8,6 @@ public sealed class AppConfig
     public int IntervaloHoras { get; set; } = 6;
     public bool IniciarComWindows { get; set; } = true;
     public bool NfeNfceAtivo { get; set; } = true;
-    public bool CteAtivo { get; set; } = true;
     public bool MdfeAtivo { get; set; } = true;
     public bool NfseAtivo { get; set; } = true;
     public bool SpedAtivo { get; set; } = true;

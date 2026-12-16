@@ -226,7 +226,8 @@ async function verificarSped(resultado: Resultado) {
 // independente: se uma falhar, as outras continuam sendo gravadas, e a que
 // falhou fica com verificado_em antigo (o site mostra "sem dados recentes").
 
-type Documento = "NFe" | "NFCe" | "CTe" | "MDFe";
+// CT-e retirado do Verificador (pedido do usuário) — não é mais coletado.
+type Documento = "NFe" | "NFCe" | "MDFe";
 type EstadoMonitor = "ok" | "lento" | "instavel" | "fora" | "manutencao" | "desconhecido";
 
 interface LinhaMonitor {
@@ -274,12 +275,11 @@ async function buscarJson(url: string): Promise<unknown> {
 }
 
 // Webmania (monitorsefaz.webmaniabr.com) — página de status hospedada no
-// Instatus. Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e, CT-e e
+// Instatus. Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e e
 // MDF-e são autorizados pela SVRS (Sefaz Virtual do RS).
 const WEBMANIA_COMPONENTES: Record<Documento, { grupo: string; nomes: string[] }> = {
   NFe: { grupo: "Autorizadores de NF-e", nomes: ["BA"] },
   NFCe: { grupo: "Autorizadores de NFC-e", nomes: ["BA", "SVRS"] },
-  CTe: { grupo: "Autorizadores de CT-e", nomes: ["BA", "SVRS"] },
   MDFe: { grupo: "Autorizadores de MDF-e", nomes: ["BA", "SVRS"] },
 };
 
@@ -348,7 +348,6 @@ async function coletarWebmania(agora: string): Promise<LinhaMonitor[]> {
 const MONITOR_NACIONAL_DOCUMENTO: Record<string, Documento> = {
   NFE: "NFe",
   NFCE: "NFCe",
-  CTE: "CTe",
   MDFE: "MDFe",
 };
 
@@ -424,7 +423,6 @@ async function buscarInicioMonitorNacional(codigoDocumento: string): Promise<str
 const TECNOSPEED_DOCUMENTOS: Record<Documento, string> = {
   NFe: "nfe",
   NFCe: "nfce",
-  CTe: "cte",
   MDFe: "mdfe",
 };
 
@@ -511,7 +509,7 @@ const VAPID_PRIVADA = Deno.env.get("VAPID_PRIVATE_KEY");
 const VAPID_ASSUNTO = Deno.env.get("VAPID_SUBJECT") ?? "https://verificador.rafaelcosme.com";
 const VALIDADE_MONITOR_MS = 10 * 60 * 1000;
 
-const ROTULO_DOCUMENTO: Record<Documento, string> = { NFe: "NF-e", NFCe: "NFC-e", CTe: "CT-e", MDFe: "MDF-e" };
+const ROTULO_DOCUMENTO: Record<Documento, string> = { NFe: "NF-e", NFCe: "NFC-e", MDFe: "MDF-e" };
 const DOCUMENTOS_COM_ALERTA: Documento[] = ["NFe", "NFCe"];
 
 function formatarDuracao(ms: number): string {
@@ -586,7 +584,7 @@ async function avaliarAlertas(resultado: Resultado) {
   }
 
   const agora = Date.now();
-  // Só NF-e e NFC-e geram alerta (pedido do usuário); CT-e e MDF-e continuam
+  // Só NF-e e NFC-e geram alerta (pedido do usuário); MDF-e continua
   // aparecendo no site, mas não notificam.
   for (const documento of DOCUMENTOS_COM_ALERTA) {
     const recentes = ((monitores ?? []) as LinhaMonitorGravada[]).filter(

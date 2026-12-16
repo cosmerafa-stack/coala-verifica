@@ -108,19 +108,18 @@ document.querySelectorAll(".aba-doc").forEach((botao) => {
 
 // ---------- seção status Sefaz ----------
 
-// Linha da página oficial de disponibilidade (nfe/cte.fazenda.gov.br) que
+// Linha da página oficial de disponibilidade (nfe.fazenda.gov.br) que
 // corresponde a cada aba. NFC-e, MDF-e e NFS-e da Bahia não têm disponibilidade
 // oficial publicada (a NFC-e e o MDF-e são da SVRS, cujo portal só lista
 // endereços; a NFS-e Nacional não tem painel) — antes a aba NFC-e mostrava a
-// linha da NF-e por engano.
-const DOCUMENTO_OFICIAL_POR_ABA = { NFe: "NFe / NFCe", NFCe: null, CTe: "CTe", MDFe: null, NFSe: null };
+// linha da NF-e por engano. CT-e foi retirado do Verificador (pedido do usuário).
+const DOCUMENTO_OFICIAL_POR_ABA = { NFe: "NFe / NFCe", NFCe: null, MDFe: null, NFSe: null };
 
 // Servidor que a nossa medição de tempo de resposta consulta em cada aba —
 // sempre o que realmente autoriza aquele documento pra Bahia.
 const SERVIDOR_MEDIDO_POR_ABA = {
   NFe: "Sefaz-BA (nfe.sefaz.ba.gov.br) — autorizador da NF-e na Bahia",
   NFCe: "SVRS (nfce.svrs.rs.gov.br) — autorizador da NFC-e na Bahia",
-  CTe: "SVRS (cte.svrs.rs.gov.br) — autorizador do CT-e na Bahia",
   MDFe: "SVRS (mdfe.svrs.rs.gov.br) — autorizador do MDF-e em todo o país",
   NFSe: "Sefin Nacional (sefin.nfse.gov.br) — Ambiente Nacional da NFS-e",
 };
@@ -180,7 +179,6 @@ const FONTES_MONITOR = ["Webmania", "Monitor Nacional DF-e", "Tecnospeed"];
 const DOCUMENTOS_MONITOR = [
   { codigo: "NFe", rotulo: "NF-e" },
   { codigo: "NFCe", rotulo: "NFC-e" },
-  { codigo: "CTe", rotulo: "CT-e" },
   { codigo: "MDFe", rotulo: "MDF-e" },
 ];
 const ROTULO_ESTADO_MONITOR = {
@@ -233,7 +231,6 @@ function formatarDuracao(ms) {
 const ORIENTACAO_PADRAO = {
   NFe: "Emita em contingência SVC-RS (tpEmis 7), o ambiente de contingência da NF-e para a Bahia.",
   NFCe: "A NFC-e não tem ambiente SVC: use a contingência offline do seu emissor (tpEmis 9) e transmita as notas quando a autorização voltar.",
-  CTe: "Siga o procedimento de contingência do seu emissor e acompanhe os comunicados oficiais da Sefaz.",
   MDFe: "Siga o procedimento de contingência do seu emissor e acompanhe os comunicados oficiais da Sefaz.",
 };
 
@@ -588,7 +585,7 @@ async function atualizarStatusGeral(problemas) {
       ultimaVerificacao.textContent = `Última verificação: ${hora}`;
     }
 
-    // Notificação só para NF-e e NFC-e (pedido do usuário) — CT-e/MDF-e
+    // Notificação só para NF-e e NFC-e (pedido do usuário) — MDF-e/NFS-e
     // continuam no site, mas não notificam. A linha oficial "NFe / NFCe" é a
     // da Sefaz-BA (NF-e).
     const problemasNotificaveis = problemas.filter((p) => p.codigo === "NFe" || p.codigo === "NFCe").map((p) => p.rotulo);
@@ -637,7 +634,7 @@ async function carregarHistoricoInstabilidade() {
     // diferente de "Normal", nas 3 fontes); o filtro de data é aplicado no
     // cliente, então a janela padrão de 72h é só o valor inicial dos campos.
     todosHistoricoInstabilidade = await supabaseGet(
-      `resposta_tempo?nivel=neq.Normal&select=*&order=verificado_em.desc&limit=1000`
+      `resposta_tempo?nivel=neq.Normal&documento=neq.CTe&select=*&order=verificado_em.desc&limit=1000`
     );
     aplicarFiltrosHistorico();
   } catch (e) {
@@ -719,7 +716,9 @@ function criarListaFiltravel({ tabela, filtro, tituloNotificacao, ids }) {
   let idsConhecidos = null; // null = ainda não temos uma leitura de referência
 
   async function carregar() {
-    let itens = await supabaseGet(`${tabela}?select=*&order=detectado_em.desc&limit=1000`);
+    // CT-e foi retirado do Verificador (pedido do usuário): notas antigas de
+    // CT-e que ainda estejam no banco não aparecem na lista.
+    let itens = await supabaseGet(`${tabela}?select=*&fonte=neq.CTe&order=detectado_em.desc&limit=1000`);
     if (filtro) itens = itens.filter(filtro);
     todosItens = itens;
 

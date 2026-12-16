@@ -9,7 +9,6 @@ namespace VerificadorNT;
 public sealed class CheckService
 {
     public const string PortalNfe = "https://www.nfe.fazenda.gov.br/portal/";
-    public const string PortalCte = "https://www.cte.fazenda.gov.br/portal/";
 
     private readonly AppConfig _config;
     private readonly HistoryStore _historico;
@@ -33,9 +32,8 @@ public sealed class CheckService
             checkers.Add(new FazendaListaConteudoChecker("NFe/NFCe", PortalNfe,
                 PortalNfe + "listaConteudo.aspx?tipoConteudo=04BIflQt1aY="));
 
-        if (_config.CteAtivo)
-            checkers.Add(new FazendaListaConteudoChecker("CTe", PortalCte,
-                PortalCte + "listaConteudo.aspx?tipoConteudo=Y0nErnoZpsg="));
+        // CT-e foi retirado do Verificador (pedido do usuário): notas técnicas de
+        // CT-e não são mais verificadas.
 
         if (_config.MdfeAtivo)
             checkers.Add(new MdfeSvrsChecker("https://dfe-portal.svrs.rs.gov.br/mdfe/Documentos"));

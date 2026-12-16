@@ -166,7 +166,8 @@ public sealed class TrayApplicationContext : ApplicationContext
             var resultado = await _statusMonitor.VerificarAsync();
             var chaveAtual = resultado.ChaveDoProblema();
 
-            if (resultado.AlertaBahia)
+            // Só NF-e/NFC-e notificam (pedido do usuário); comentários do Downdetector ficam só no painel.
+            if (resultado.DeveNotificar)
             {
                 if (mostrarSemProblema || chaveAtual != _config.UltimaChaveAlertaBahia)
                 {
@@ -180,8 +181,7 @@ public sealed class TrayApplicationContext : ApplicationContext
                 if (mostrarSemProblema)
                 {
                     _trayIcon.ShowBalloonTip(5000, "Status Sefaz - Bahia",
-                        "Sem intermitência detectada no momento (disponibilidade oficial OK; " +
-                        $"Downdetector: {resultado.Downdetector.Resumo}).", ToolTipIcon.Info);
+                        "Sem problema na NF-e/NFC-e da Bahia no momento.", ToolTipIcon.Info);
                 }
             }
 
@@ -203,24 +203,22 @@ public sealed class TrayApplicationContext : ApplicationContext
     {
         _overlayAberto?.Close();
 
-        var critico = resultado.Disponibilidades.Any(d => d.ServicosComProblema.Any(s => s.Cor == "vermelho"));
+        // Só NF-e/NFC-e: o alerta lista apenas a linha oficial da Sefaz-BA.
+        var notificaveis = resultado.DisponibilidadesNotificaveis.ToList();
+        var critico = notificaveis.Any(d => d.ServicosComProblema.Any(s => s.Cor == "vermelho"));
         var severidade = critico ? SeveridadeAlerta.Critico : SeveridadeAlerta.Atencao;
 
         var detalhes = new List<string>();
-        foreach (var disp in resultado.Disponibilidades)
+        foreach (var disp in notificaveis)
         {
             foreach (var s in disp.ServicosComProblema)
                 detalhes.Add($"[Oficial - {disp.Documento}] {s.Nome}: {(s.Cor == "vermelho" ? "FALHA" : "instável")}");
         }
-        foreach (var c in resultado.Downdetector.ComentariosSobreBahia)
-            detalhes.Add($"[Downdetector - comentário de usuário] \"{c}\"");
 
         if (detalhes.Count == 0)
-            detalhes.Add("Verifique o Downdetector e o portal oficial para mais detalhes.");
+            detalhes.Add("Verifique o portal oficial para mais detalhes.");
 
-        var mensagem = resultado.Disponibilidades.Any(d => d.TemProblema)
-            ? "O monitor oficial de disponibilidade da SEFAZ está reportando problema nos webservices da Bahia."
-            : "Usuários estão relatando problemas com a Sefaz mencionando a Bahia no Downdetector.";
+        var mensagem = "O monitor oficial de disponibilidade da SEFAZ está reportando problema na NF-e/NFC-e da Bahia.";
 
         _overlayAberto = new StatusOverlayForm(
             "Instabilidade detectada — SEFAZ Bahia", mensagem, severidade, detalhes);
@@ -230,7 +228,9 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     private void AbrirHistorico()
     {
-        using var form = new HistoricoForm(_historico.ObterHistorico());
+        // CT-e foi retirado do Verificador (pedido do usuário): notas antigas de CT-e
+        // que ainda estejam no histórico local não aparecem.
+        using var form = new HistoricoForm(_historico.ObterHistorico().Where(i => i.Fonte != "CTe").ToList());
         form.ShowDialog();
     }
 

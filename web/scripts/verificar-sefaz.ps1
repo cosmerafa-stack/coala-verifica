@@ -308,11 +308,10 @@ function Enviar-Monitores([string]$fonte, $linhas) {
 function Verificar-Webmania([string]$agora) {
   try {
     $dados = Obter-Json "https://monitorsefaz.webmaniabr.com/v2/components.json"
-    # Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e, CT-e e MDF-e pela SVRS.
+    # Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e e MDF-e pela SVRS. (CT-e retirado do Verificador a pedido do usuário.)
     $mapa = [ordered]@{
       "NFe"  = @{ grupo = "Autorizadores de NF-e";  nomes = @("BA") }
       "NFCe" = @{ grupo = "Autorizadores de NFC-e"; nomes = @("BA", "SVRS") }
-      "CTe"  = @{ grupo = "Autorizadores de CT-e";  nomes = @("BA", "SVRS") }
       "MDFe" = @{ grupo = "Autorizadores de MDF-e"; nomes = @("BA", "SVRS") }
     }
     $estados = @{ "OPERATIONAL" = "ok"; "DEGRADEDPERFORMANCE" = "lento"; "PARTIALOUTAGE" = "instavel"; "MAJOROUTAGE" = "fora"; "UNDERMAINTENANCE" = "manutencao" }
@@ -344,7 +343,7 @@ function Verificar-Webmania([string]$agora) {
 function Verificar-MonitorNacional([string]$agora) {
   try {
     $dados = Obter-Json "https://monitornacionaldfe.com.br/api/uf/BA/documents?environment=1"
-    $documentos = @{ "NFE" = "NFe"; "NFCE" = "NFCe"; "CTE" = "CTe"; "MDFE" = "MDFe" }
+    $documentos = @{ "NFE" = "NFe"; "NFCE" = "NFCe"; "MDFE" = "MDFe" }  # sem CT-e (retirado a pedido do usuário)
     $estados = @{ "operational" = "ok"; "degraded" = "lento"; "warning" = "instavel"; "unavailable" = "fora"; "maintenance" = "manutencao"; "unknown" = "desconhecido" }
 
     $linhas = @()
@@ -369,7 +368,7 @@ function Verificar-MonitorNacional([string]$agora) {
 
 function Verificar-Tecnospeed([string]$agora) {
   try {
-    $codigos = [ordered]@{ "NFe" = "nfe"; "NFCe" = "nfce"; "CTe" = "cte"; "MDFe" = "mdfe" }
+    $codigos = [ordered]@{ "NFe" = "nfe"; "NFCe" = "nfce"; "MDFe" = "mdfe" }  # sem CT-e (retirado a pedido do usuário)
     $estados = @{
       1 = @("ok", "Normal (até 2s)")
       2 = @("lento", "Lento (até 5s)")
@@ -407,21 +406,19 @@ Verificar-MonitorNacional $agoraUtc
 Verificar-Tecnospeed $agoraUtc
 
 Verificar-Disponibilidade "NFe / NFCe" "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx" "BA"
-Verificar-Disponibilidade "CTe" "https://www.cte.fazenda.gov.br/portal/disponibilidade.aspx" "SVRS"
 
 # Cada documento no servidor que REALMENTE o autoriza na Bahia: NF-e é da
-# própria Sefaz-BA; NFC-e, CT-e e MDF-e são da SVRS (Sefaz Virtual do RS).
+# própria Sefaz-BA; NFC-e e MDF-e são da SVRS (Sefaz Virtual do RS). CT-e não é
+# mais verificado (retirado do Verificador a pedido do usuário).
 # A NFC-e era medida no servidor da NF-e da BA por engano — o gráfico de NFC-e
 # repetia o da NF-e (na queda de 11-14/12 mostrou NFC-e "fora" sem ela ter caído).
 # NFS-e: webservice do Ambiente Nacional (Sefin Nacional).
 Verificar-Resposta "NFe" "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx"
 Verificar-Resposta "NFCe" "https://nfce.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
-Verificar-Resposta "CTe" "https://cte.svrs.rs.gov.br/ws/CTeStatusServicoV4/CTeStatusServicoV4.asmx"
 Verificar-Resposta "MDFe" "https://mdfe.svrs.rs.gov.br/ws/MDFeStatusServico/MDFeStatusServico.asmx"
 Verificar-Resposta "NFSe" "https://sefin.nfse.gov.br/SefinNacional/"
 
 Verificar-ListaConteudo "NFe/NFCe" "https://www.nfe.fazenda.gov.br/portal/" "https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=04BIflQt1aY=" "notas_tecnicas" $true ([ref]$totalNotas)
-Verificar-ListaConteudo "CTe" "https://www.cte.fazenda.gov.br/portal/" "https://www.cte.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=Y0nErnoZpsg=" "notas_tecnicas" $false ([ref]$totalNotas)
 
 Verificar-ListaConteudo "NFe/NFCe" "https://www.nfe.fazenda.gov.br/portal/" "https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=ndIjl+iEFdE=" "manuais_tecnicos" $false ([ref]$totalManuais)
 

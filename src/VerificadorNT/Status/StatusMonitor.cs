@@ -11,19 +11,29 @@ public sealed class StatusMonitorResultado
     public required DowndetectorResultado Downdetector { get; init; }
     public required DateTime VerificadoEmUtc { get; init; }
 
+    /// <summary>Qualquer problema (todos os documentos) — usado pelo painel, que
+    /// também considera os comentários do Downdetector.</summary>
     public bool AlertaBahia =>
         Disponibilidades.Any(d => d.TemProblema) || Downdetector.ComentariosSobreBahia.Count > 0;
 
-    /// <summary>Identifica o "formato" do problema atual (quais serviços, qual origem),
+    /// <summary>Documento oficial que gera NOTIFICAÇÃO: só a linha da Sefaz-BA
+    /// (NF-e/NFC-e). O usuário só quer ser notificado por NF-e/NFC-e — o resto
+    /// continua no painel, mas não dispara o alerta.</summary>
+    public const string DocumentoNotificavel = "NFe / NFCe";
+
+    public IEnumerable<DisponibilidadeResultado> DisponibilidadesNotificaveis =>
+        Disponibilidades.Where(d => d.Documento == DocumentoNotificavel);
+
+    public bool DeveNotificar => DisponibilidadesNotificaveis.Any(d => d.TemProblema);
+
+    /// <summary>Identifica o "formato" do problema notificável atual (quais serviços),
     /// para saber se é um problema novo/diferente do último alertado ou o mesmo em curso.</summary>
     public string ChaveDoProblema()
     {
-        if (!AlertaBahia) return "";
+        if (!DeveNotificar) return "";
         var partes = new List<string>();
-        foreach (var disp in Disponibilidades)
+        foreach (var disp in DisponibilidadesNotificaveis)
             partes.AddRange(disp.ServicosComProblema.Select(s => $"{disp.Documento}:{s.Nome}:{s.Cor}"));
-        if (Downdetector.ComentariosSobreBahia.Count > 0)
-            partes.Add("downdetector-bahia");
         return string.Join("|", partes);
     }
 }

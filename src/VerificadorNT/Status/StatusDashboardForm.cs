@@ -104,7 +104,8 @@ public sealed class StatusDashboardForm : Form
         painelTopo.Controls.Add(_btnAtualizar);
 
         _abas = new TabControl { Dock = DockStyle.Top, Height = 560 };
-        foreach (var nomeDocumento in new[] { "NFe", "NFCe", "CTe" })
+        // CT-e foi retirado do Verificador (pedido do usuário).
+        foreach (var nomeDocumento in new[] { "NFe", "NFCe" })
         {
             var pagina = new TabPage(nomeDocumento) { Size = new Size(780, 528), BackColor = CorFundo };
 
@@ -113,7 +114,7 @@ public sealed class StatusDashboardForm : Form
                 Dock = DockStyle.Top, Height = 150, View = View.Details, FullRowSelect = true,
                 GridLines = true, HeaderStyle = ColumnHeaderStyle.Nonclickable,
             };
-            lista.Columns.Add("Serviço (dados oficiais nfe/cte.fazenda.gov.br)", 460);
+            lista.Columns.Add("Serviço (dados oficiais nfe.fazenda.gov.br)", 460);
             lista.Columns.Add("Status", 160);
 
             var lblGrafico = new Label
@@ -276,11 +277,13 @@ public sealed class StatusDashboardForm : Form
         }
     }
 
-    private static readonly Dictionary<string, string> DocumentoOficialPorAba = new()
+    // A linha oficial "BA" é a da NF-e (Sefaz-BA). A NFC-e da Bahia é autorizada
+    // pela SVRS, que não publica disponibilidade — antes a aba NFC-e mostrava a
+    // linha da NF-e por engano.
+    private static readonly Dictionary<string, string?> DocumentoOficialPorAba = new()
     {
         ["NFe"] = "NFe / NFCe",
-        ["NFCe"] = "NFe / NFCe",
-        ["CTe"] = "CTe",
+        ["NFCe"] = null,
     };
 
     private void PreencherTela(StatusMonitorResultado r)
@@ -291,8 +294,15 @@ public sealed class StatusDashboardForm : Form
         {
             lista.Items.Clear();
             var nomeOficial = DocumentoOficialPorAba[nomeAba];
-            var disp = r.Disponibilidades.FirstOrDefault(d => d.Documento == nomeOficial);
-            if (disp is null)
+            var disp = nomeOficial is null ? null : r.Disponibilidades.FirstOrDefault(d => d.Documento == nomeOficial);
+            if (nomeOficial is null)
+            {
+                // Sem tabela oficial, mas o gráfico de tempo de resposta (abaixo) continua.
+                var semOficial = new ListViewItem("Não existe disponibilidade oficial publicada para a NFC-e da Bahia (autorizada pela SVRS)");
+                semOficial.SubItems.Add("-");
+                lista.Items.Add(semOficial);
+            }
+            else if (disp is null)
             {
                 var item = new ListViewItem("Não foi possível consultar o portal oficial agora");
                 item.SubItems.Add("-");
