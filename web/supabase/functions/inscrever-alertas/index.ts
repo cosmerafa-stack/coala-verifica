@@ -72,5 +72,31 @@ Deno.serve(async (req) => {
   const { error } = await supabase
     .from("push_inscricoes")
     .upsert({ endpoint: corpo.endpoint, p256dh, auth }, { onConflict: "endpoint" });
-  return error ? responder(500, { erro: error.message }) : responder(200, { inscrito: true });
+  if (error) return responder(500, { erro: error.message });
+
+  // Notificação de boas-vindas: confirma na hora, pro usuário, que o caminho
+  // inteiro (chaves, serviço de push do navegador, service worker) funciona.
+  let confirmacaoEnviada = false;
+  try {
+    const { default: webpush } = await import("npm:web-push@3.6.7");
+    webpush.setVapidDetails(
+      Deno.env.get("VAPID_SUBJECT") ?? "https://verificador.rafaelcosme.com",
+      Deno.env.get("VAPID_PUBLIC_KEY")!,
+      Deno.env.get("VAPID_PRIVATE_KEY")!,
+    );
+    await webpush.sendNotification(
+      { endpoint: corpo.endpoint, keys: { p256dh, auth } },
+      JSON.stringify({
+        titulo: "✅ Alertas do Verificador Coala ativados",
+        corpo: "Você será avisado aqui quando a Sefaz cair e quando voltar, mesmo com o site fechado.",
+        tag: "boas-vindas",
+        url: "/",
+      }),
+      { TTL: 600 },
+    );
+    confirmacaoEnviada = true;
+  } catch (ex) {
+    console.error("falha ao enviar boas-vindas:", (ex as Error).message);
+  }
+  return responder(200, { inscrito: true, confirmacaoEnviada });
 });

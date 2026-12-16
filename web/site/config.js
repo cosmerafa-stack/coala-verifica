@@ -5,4 +5,4 @@ const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 
 // Chave PÚBLICA VAPID dos alertas push (a privada fica só nos segredos do
 // Supabase). Pública por definição — o navegador precisa dela pra se inscrever.
-const VAPID_PUBLIC_KEY = "";
+const VAPID_PUBLIC_KEY = "BFJxKeO1jgP76rcHXaCQVQeAkGcqLSGHmBncPppqi6tVvbEkH4nSV3dnF9jjbLAcUkKzZfCnehaga2qicKTy5WM";
