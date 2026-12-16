@@ -236,6 +236,11 @@ interface LinhaMonitor {
   detalhe: string | null;
   atualizado_na_fonte: string | null;
   verificado_em: string;
+  // Início do estado atual, quando a fonte informa; null deixa o trigger do
+  // banco marcar/manter (vira "agora" quando o estado muda).
+  estado_desde: string | null;
+  // Orientação de contingência dada pela própria fonte, quando houver.
+  orientacao: string | null;
 }
 
 const TIMEOUT_MONITOR_MS = 15_000;
@@ -290,13 +295,30 @@ interface ComponenteInstatus {
   name: string;
   status: string;
   group: { name: string } | null;
-  activeIncidents?: { name: string }[];
+  activeIncidents?: { id: string; name: string; started?: string }[];
+}
+
+interface ResumoInstatus {
+  activeIncidents?: { id: string; lastUpdate?: { message?: string } }[];
 }
 
 async function coletarWebmania(agora: string): Promise<LinhaMonitor[]> {
   const dados = (await buscarJson("https://monitorsefaz.webmaniabr.com/v2/components.json")) as {
     components: ComponenteInstatus[];
   };
+
+  // O texto do incidente (ex.: "As notas fiscais devem ser emitidas no
+  // ambiente de contingência SVC-RS") só vem no summary.json. Se essa segunda
+  // chamada falhar, segue sem orientação — o status em si não depende dela.
+  const mensagemPorIncidente = new Map<string, string>();
+  try {
+    const resumo = (await buscarJson("https://monitorsefaz.webmaniabr.com/summary.json")) as ResumoInstatus;
+    for (const inc of resumo.activeIncidents ?? []) {
+      if (inc.lastUpdate?.message) mensagemPorIncidente.set(inc.id, inc.lastUpdate.message);
+    }
+  } catch {
+    // sem orientação nesta rodada
+  }
 
   const linhas: LinhaMonitor[] = [];
   for (const [documento, { grupo, nomes }] of Object.entries(WEBMANIA_COMPONENTES) as [Documento, typeof WEBMANIA_COMPONENTES[Documento]][]) {
@@ -307,14 +329,16 @@ async function coletarWebmania(agora: string): Promise<LinhaMonitor[]> {
     }
     if (!componente) continue;
 
-    const incidente = componente.activeIncidents?.[0]?.name;
+    const incidente = componente.activeIncidents?.[0];
     linhas.push({
       fonte: "Webmania",
       documento,
       estado: WEBMANIA_ESTADO[componente.status] ?? "desconhecido",
-      detalhe: [`Autorizador: ${componente.name}`, incidente].filter(Boolean).join(" — "),
+      detalhe: [`Autorizador: ${componente.name}`, incidente?.name].filter(Boolean).join(" — "),
       atualizado_na_fonte: null,
       verificado_em: agora,
+      estado_desde: incidente?.started ?? null,
+      orientacao: incidente ? mensagemPorIncidente.get(incidente.id) ?? null : null,
     });
   }
   return linhas;
@@ -363,16 +387,35 @@ async function coletarMonitorNacional(agora: string): Promise<LinhaMonitor[]> {
     if (item.latencyObservedMs != null) partes.push(`${item.latencyObservedMs} ms`);
     if (item.inContingency && item.contingencyName) partes.push(`em contingência: ${item.contingencyName}`);
 
+    const estado = MONITOR_NACIONAL_ESTADO[item.state] ?? "desconhecido";
     linhas.push({
       fonte: "Monitor Nacional DF-e",
       documento,
-      estado: MONITOR_NACIONAL_ESTADO[item.state] ?? "desconhecido",
+      estado,
       detalhe: partes.join(" — "),
       atualizado_na_fonte: item.lastCheckAt,
       verificado_em: agora,
+      // Só busca o "desde quando" de quem não está OK: é uma requisição a mais
+      // por documento, e a cota deles por IP é apertada.
+      estado_desde: estado === "ok" ? null : await buscarInicioMonitorNacional(item.document),
+      orientacao: item.inContingency && item.contingencyName
+        ? `Autorizador em contingência: ${item.contingencyName}`
+        : null,
     });
   }
   return linhas;
+}
+
+async function buscarInicioMonitorNacional(codigoDocumento: string): Promise<string | null> {
+  try {
+    const dados = (await buscarJson(
+      `https://monitornacionaldfe.com.br/api/uf/BA?document=${codigoDocumento}&environment=1`,
+    )) as { since?: string | null };
+    return dados.since ?? null;
+  } catch {
+    // sem início informado — o trigger do banco marca a hora em que viu a mudança
+    return null;
+  }
 }
 
 // Tecnospeed (monitor.tecnospeed.com.br) — status numérico com a mesma escala
@@ -421,6 +464,10 @@ async function coletarTecnospeed(agora: string): Promise<LinhaMonitor[]> {
       detalhe: partes.join(" — "),
       atualizado_na_fonte: leitura.datahora,
       verificado_em: agora,
+      // Tecnospeed não informa início nem orientação — o trigger do banco
+      // marca a hora em que o estado mudou.
+      estado_desde: null,
+      orientacao: null,
     });
   }
   return linhas;

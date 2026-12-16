@@ -42,6 +42,34 @@
 }
 .aviso-notificacao.oculta { display: none; }
 
+/* Aparece quando a coleta automática parou de gravar dados novos — sem isso o
+   site continuaria exibindo o último estado como se fosse atual. */
+.aviso-dados-desatualizados {
+  background: var(--fundo-cartao-alt);
+  border-bottom: 2px solid var(--vermelho);
+  color: var(--vermelho);
+  padding: 10px 32px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: center;
+}
+.aviso-dados-desatualizados.oculta { display: none; }
+
+.orientacao-incidentes {
+  border-left: 4px solid var(--vermelho);
+  background: var(--fundo-cartao-alt);
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin: 0 0 14px;
+  font-size: 0.9rem;
+}
+.orientacao-incidentes.oculta { display: none; }
+.orientacao-incidentes p { margin: 4px 0; }
+.orientacao-incidentes strong { color: var(--vermelho); }
+.orientacao-incidentes .fonte-orientacao { color: var(--texto-apagado); font-size: 0.8rem; }
+
+.aviso-fonte-oficial { margin: -4px 0 10px; font-size: 0.8rem; color: var(--amarelo); }
+
 body {
   margin: 0;
   font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;

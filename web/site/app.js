@@ -145,9 +145,11 @@ async function carregarStatus() {
   }
 
   const monitores = await carregarMonitoresExternos();
-  await atualizarStatusGeral(monitores);
-  await atualizarDowndetector();
+  const problemas = problemasPorConsenso(monitores);
+  await atualizarStatusGeral(problemas);
+  preencherOrientacao(problemas);
   preencherTabelaMonitores(monitores);
+  await verificarDadosDesatualizados(monitores);
 }
 
 // ---------- monitores externos independentes ----------
@@ -188,17 +190,114 @@ function formatarHora(iso) {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
+function formatarDataHora(iso) {
+  return new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function formatarDuracao(ms) {
+  const minutos = Math.max(1, Math.round(ms / 60000));
+  if (minutos < 60) return `${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 48) {
+    const resto = minutos % 60;
+    return resto ? `${horas} h ${resto} min` : `${horas} h`;
+  }
+  return `${Math.floor(horas / 24)} dias`;
+}
+
+// Usada quando o próprio monitor não informou o que fazer. NF-e na BA: o SVC
+// é o SVC-RS (o mesmo que a Sefaz-BA ativou na queda de dez/2026). NFC-e não
+// tem SVC — a contingência é offline, no próprio emissor.
+const ORIENTACAO_PADRAO = {
+  NFe: "Emita em contingência SVC-RS (tpEmis 7), o ambiente de contingência da NF-e para a Bahia.",
+  NFCe: "A NFC-e não tem ambiente SVC: use a contingência offline do seu emissor (tpEmis 9) e transmita as notas quando a autorização voltar.",
+  CTe: "Siga o procedimento de contingência do seu emissor e acompanhe os comunicados oficiais da Sefaz.",
+  MDFe: "Siga o procedimento de contingência do seu emissor e acompanhe os comunicados oficiais da Sefaz.",
+};
+
 // Documentos que pelo menos 2 monitores independentes (com dado fresco)
 // apontam como fora do ar/instáveis. Exigir 2 evita alarme falso quando um
 // monitor sozinho tem um soluço; "lento" não conta como problema.
-function documentosComProblemaExterno(monitores) {
+// "desde" usa o início MAIS RECENTE entre os monitores que concordam — assim a
+// duração mostrada é "há pelo menos X", nunca exagerada por um monitor só.
+function problemasPorConsenso(monitores) {
   if (!monitores) return [];
-  return DOCUMENTOS_MONITOR.filter(({ codigo }) => {
+  const problemas = [];
+  for (const { codigo, rotulo } of DOCUMENTOS_MONITOR) {
     const ruins = monitores.filter(
       (m) => m.documento === codigo && monitorEstaFresco(m) && (m.estado === "fora" || m.estado === "instavel")
     );
-    return ruins.length >= 2;
-  }).map((d) => d.rotulo);
+    if (ruins.length < 2) continue;
+
+    const inicios = ruins.map((m) => m.estado_desde).filter(Boolean).map((d) => new Date(d).getTime());
+    const comOrientacao = ruins.find((m) => m.orientacao);
+    problemas.push({
+      codigo,
+      rotulo,
+      fora: ruins.some((m) => m.estado === "fora"),
+      fontes: ruins.map((m) => m.fonte),
+      desde: inicios.length ? new Date(Math.max(...inicios)).toISOString() : null,
+      orientacao: comOrientacao ? comOrientacao.orientacao : ORIENTACAO_PADRAO[codigo],
+      fonteOrientacao: comOrientacao ? comOrientacao.fonte : null,
+    });
+  }
+  return problemas;
+}
+
+function preencherOrientacao(problemas) {
+  const caixa = document.getElementById("orientacaoIncidentes");
+  caixa.textContent = "";
+  caixa.classList.toggle("oculta", problemas.length === 0);
+
+  // textContent em tudo: a orientação pode vir de site de terceiro.
+  for (const p of problemas) {
+    const titulo = document.createElement("p");
+    const destaque = document.createElement("strong");
+    destaque.textContent = `${p.rotulo} ${p.fora ? "fora do ar" : "instável"}`;
+    titulo.append(destaque);
+    const tempo = p.desde ? ` há pelo menos ${formatarDuracao(Date.now() - new Date(p.desde).getTime())} (desde ${formatarDataHora(p.desde)})` : "";
+    titulo.append(`${tempo} — segundo ${p.fontes.join(" e ")}.`);
+
+    const oQueFazer = document.createElement("p");
+    oQueFazer.textContent = `O que fazer: ${p.orientacao}`;
+
+    const fonte = document.createElement("p");
+    fonte.className = "fonte-orientacao";
+    fonte.textContent = p.fonteOrientacao ? `Orientação informada por ${p.fonteOrientacao}.` : "Orientação geral (o monitor não informou uma específica).";
+
+    caixa.append(titulo, oQueFazer, fonte);
+  }
+}
+
+// ---------- aviso de coleta parada ----------
+// Se a coleta automática parar (GitHub Actions ou pg_cron), o site seguiria
+// mostrando o último estado como se fosse atual. Esse aviso deixa explícito.
+const LIMITE_DADOS_PARADOS_MS = 10 * 60 * 1000;
+
+async function verificarDadosDesatualizados(monitores) {
+  const aviso = document.getElementById("avisoDadosDesatualizados");
+  const parados = [];
+
+  try {
+    const [ultima] = await supabaseGet("resposta_tempo?select=verificado_em&order=verificado_em.desc&limit=1");
+    if (ultima && Date.now() - new Date(ultima.verificado_em).getTime() > LIMITE_DADOS_PARADOS_MS) {
+      parados.push(`a medição de tempo de resposta da Sefaz (última às ${formatarDataHora(ultima.verificado_em)}, há ${formatarDuracao(Date.now() - new Date(ultima.verificado_em).getTime())})`);
+    }
+  } catch (e) {
+    console.error(e);
+  }
+
+  if (monitores && monitores.length > 0) {
+    const maisRecente = Math.max(...monitores.map((m) => new Date(m.verificado_em).getTime()));
+    if (Date.now() - maisRecente > LIMITE_DADOS_PARADOS_MS) {
+      parados.push(`os monitores independentes (última leitura às ${formatarDataHora(new Date(maisRecente).toISOString())}, há ${formatarDuracao(Date.now() - maisRecente)})`);
+    }
+  }
+
+  aviso.classList.toggle("oculta", parados.length === 0);
+  aviso.textContent = parados.length
+    ? `⚠️ Dados desatualizados: ${parados.join(" e ")}. A coleta automática pode estar parada — o que aparece abaixo pode não refletir a situação atual.`
+    : "";
 }
 
 function preencherTabelaMonitores(monitores) {
@@ -239,38 +338,16 @@ function preencherTabelaMonitores(monitores) {
         selo.className = `selo-monitor ${m.estado === "desconhecido" ? "sem-dados" : m.estado}`;
         texto.textContent = ROTULO_ESTADO_MONITOR[m.estado] || m.estado;
         const leitura = m.atualizado_na_fonte ? `Leitura do monitor às ${formatarHora(m.atualizado_na_fonte)}` : `Consultado às ${formatarHora(m.verificado_em)}`;
-        selo.title = [m.detalhe, leitura].filter(Boolean).join("\n");
+        const desde = m.estado_desde
+          ? `${ROTULO_ESTADO_MONITOR[m.estado] || m.estado} desde ${formatarDataHora(m.estado_desde)} (há ${formatarDuracao(Date.now() - new Date(m.estado_desde).getTime())})`
+          : null;
+        selo.title = [m.detalhe, desde, leitura].filter(Boolean).join("\n");
       }
 
       celula.appendChild(selo);
       linha.appendChild(celula);
     }
     corpo.appendChild(linha);
-  }
-}
-
-async function atualizarDowndetector() {
-  const bolinha = document.getElementById("bolinhaDowndetector");
-  const resumo = document.getElementById("downdetectorResumo");
-  const lista = document.getElementById("downdetectorComentarios");
-  try {
-    const registros = await supabaseGet("downdetector_status?select=*&order=verificado_em.desc&limit=1");
-    if (registros.length === 0) {
-      bolinha.className = "bolinha";
-      resumo.textContent = "Sem dados no momento — o Downdetector exige um navegador real para ser consultado (proteção anti-robô), disponível apenas no app desktop.";
-      lista.innerHTML = "";
-      return;
-    }
-
-    const [status] = registros;
-    bolinha.className = "bolinha " + (status.problema_detectado ? "problema" : "ok");
-    const hora = new Date(status.verificado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-    resumo.textContent = `${status.resumo} (verificado às ${hora})`;
-
-    const comentarios = Array.isArray(status.comentarios_bahia) ? status.comentarios_bahia : [];
-    lista.innerHTML = comentarios.map((c) => `<li>${typeof c === "string" ? c : (c.texto || JSON.stringify(c))}</li>`).join("");
-  } catch (e) {
-    console.error(e);
   }
 }
 
@@ -362,7 +439,7 @@ function atualizarGrafico(pontos) {
 
 let problemaConhecido = null; // null = ainda não temos uma leitura de referência
 
-async function atualizarStatusGeral(monitores) {
+async function atualizarStatusGeral(problemas) {
   const bolinha = document.getElementById("bolinhaGeral");
   const texto = document.getElementById("textoStatusGeral");
   const ultimaVerificacao = document.getElementById("ultimaVerificacao");
@@ -372,13 +449,15 @@ async function atualizarStatusGeral(monitores) {
     // A página oficial demora a refletir quedas (já mostrou tudo verde com a
     // NF-e da BA fora do ar há quase um dia), então os monitores independentes
     // também contam — com consenso de pelo menos 2 deles por documento.
-    const docsComProblema = documentosComProblemaExterno(monitores);
-    const temProblema = problemaOficial || docsComProblema.length > 0;
+    const temProblema = problemaOficial || problemas.length > 0;
     bolinha.className = "bolinha " + (temProblema ? "problema" : "ok");
+    const resumoProblemas = problemas
+      .map((p) => (p.desde ? `${p.rotulo} (há ${formatarDuracao(Date.now() - new Date(p.desde).getTime())})` : p.rotulo))
+      .join(", ");
     texto.textContent = !temProblema
       ? "Tudo certo na Bahia!"
-      : docsComProblema.length > 0
-        ? `Instabilidade na Bahia: ${docsComProblema.join(", ")}`
+      : problemas.length > 0
+        ? `Instabilidade na Bahia: ${resumoProblemas}`
         : "Instabilidade detectada para a Bahia";
 
     if (disp.length > 0) {

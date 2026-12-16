@@ -49,6 +49,8 @@
     </div>
   </header>
 
+  <div id="avisoDadosDesatualizados" class="aviso-dados-desatualizados oculta" role="alert"></div>
+
   <div id="avisoNotificacaoBloqueada" class="aviso-notificacao oculta">
     🔕 Notificações bloqueadas no navegador. Pra receber alertas de instabilidade na Sefaz e notas/manuais novos, clique no ícone de cadeado (ou "i") ao lado do endereço do site e permita notificações.
   </div>
@@ -61,6 +63,25 @@
 
   <main>
     <section id="secao-status" class="secao">
+      <div class="cartao">
+        <h2>Monitores independentes <small>(Sefaz-BA — consultam o webservice de autorização de verdade, verificado a cada ~2 min)</small></h2>
+        <div id="orientacaoIncidentes" class="orientacao-incidentes oculta"></div>
+        <table class="tabela-monitores" id="tabelaMonitores">
+          <thead>
+            <tr>
+              <th>Documento</th>
+              <th><a href="https://monitorsefaz.webmaniabr.com/" target="_blank" rel="noopener noreferrer">Webmania</a></th>
+              <th><a href="https://monitornacionaldfe.com.br/uf/BA?environment=1" target="_blank" rel="noopener noreferrer">Monitor Nacional DF-e</a></th>
+              <th><a href="https://monitor.tecnospeed.com.br/" target="_blank" rel="noopener noreferrer">Tecnospeed</a></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td colspan="4" class="texto-apagado">Carregando...</td></tr>
+          </tbody>
+        </table>
+        <p class="texto-apagado nota-monitores">Passe o mouse sobre um status pra ver o detalhe (autorizador, tempo de resposta, desde quando está assim). Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e, CT-e e MDF-e pela SVRS.</p>
+      </div>
+
       <div class="abas-documento">
         <button class="aba-doc ativa" data-doc="NFe">NFe</button>
         <button class="aba-doc" data-doc="NFCe">NFCe</button>
@@ -70,6 +91,7 @@
 
       <div class="cartao">
         <h2>Disponibilidade oficial <small>(dados de nfe.fazenda.gov.br / cte.fazenda.gov.br — verificado a cada ~2 min)</small></h2>
+        <p class="aviso-fonte-oficial">⚠️ A página oficial costuma demorar a refletir quedas — já mostrou tudo verde com a NF-e da Bahia fora do ar. Para saber se está funcionando agora, confie primeiro nos monitores independentes acima.</p>
         <table class="tabela-servicos" id="tabelaServicos">
           <thead><tr><th>Serviço</th><th>Status</th></tr></thead>
           <tbody></tbody>
@@ -90,32 +112,9 @@
         </div>
       </div>
 
-      <div class="cartao">
-        <h2>Downdetector <small>(visão geral do Sefaz, não específica por UF)</small></h2>
-        <div class="downdetector-status">
-          <span class="bolinha" id="bolinhaDowndetector"></span>
-          <span id="downdetectorResumo" class="texto-apagado">Sem dados no momento — o Downdetector exige um navegador real para ser consultado (proteção anti-robô), disponível apenas no app desktop.</span>
-        </div>
-        <ul id="downdetectorComentarios" class="lista-comentarios"></ul>
-      </div>
-
-      <div class="cartao">
-        <h2>Monitores independentes <small>(Sefaz-BA — consultam o webservice de autorização de verdade, verificado a cada ~2 min)</small></h2>
-        <table class="tabela-monitores" id="tabelaMonitores">
-          <thead>
-            <tr>
-              <th>Documento</th>
-              <th><a href="https://monitorsefaz.webmaniabr.com/" target="_blank" rel="noopener noreferrer">Webmania</a></th>
-              <th><a href="https://monitornacionaldfe.com.br/uf/BA?environment=1" target="_blank" rel="noopener noreferrer">Monitor Nacional DF-e</a></th>
-              <th><a href="https://monitor.tecnospeed.com.br/" target="_blank" rel="noopener noreferrer">Tecnospeed</a></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td colspan="4" class="texto-apagado">Carregando...</td></tr>
-          </tbody>
-        </table>
-        <p class="texto-apagado nota-monitores">Passe o mouse sobre um status pra ver o detalhe (autorizador, tempo de resposta, horário da leitura). Na BA, a NF-e é autorizada pela própria Sefaz-BA; NFC-e, CT-e e MDF-e pela SVRS.</p>
-      </div>
+      <!-- Card do Downdetector removido do site: o Downdetector exige navegador
+           real (proteção anti-robô), então só o app desktop consegue consultar —
+           aqui o card ficava sempre vazio. -->
     </section>
 
     <section id="secao-notas" class="secao oculta">
