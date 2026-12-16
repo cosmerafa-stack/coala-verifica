@@ -594,8 +594,10 @@ async function avaliarAlertas(resultado: Resultado) {
     const bons = recentes.filter((m) => m.estado === "ok" || m.estado === "lento");
 
     let emProblema: boolean;
-    if (ruins.length >= 2) emProblema = true;
-    else if (bons.length >= 2) emProblema = false;
+    // Basta 1 monitor acusar (pedido do usuário); volta ao normal quando
+    // nenhum monitor fresco acusa e pelo menos 1 diz que está ok.
+    if (ruins.length >= 1) emProblema = true;
+    else if (bons.length >= 1) emProblema = false;
     else continue; // dado insuficiente — não decide nada nesta rodada
 
     const anterior = (estados ?? []).find((e) => e.documento === documento);
@@ -616,7 +618,7 @@ async function avaliarAlertas(resultado: Resultado) {
       const orientacao = ruins.find((m) => m.orientacao)?.orientacao;
       await enviarParaTodos({
         titulo: `⚠️ ${rotulo} ${fora ? "fora do ar" : "instável"} na Bahia`,
-        corpo: `Confirmado por ${ruins.map((m) => m.fonte).join(" e ")}.${orientacao ? " " + orientacao : ""}`,
+        corpo: `Apontado por ${ruins.map((m) => m.fonte).join(" e ")}.${orientacao ? " " + orientacao : ""}`,
         tag: `alerta-${documento}`,
       }, resultado);
     } else {

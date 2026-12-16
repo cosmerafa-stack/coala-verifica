@@ -234,9 +234,9 @@ const ORIENTACAO_PADRAO = {
   MDFe: "Siga o procedimento de contingência do seu emissor e acompanhe os comunicados oficiais da Sefaz.",
 };
 
-// Documentos que pelo menos 2 monitores independentes (com dado fresco)
-// apontam como fora do ar/instáveis. Exigir 2 evita alarme falso quando um
-// monitor sozinho tem um soluço; "lento" não conta como problema.
+// Documentos que pelo menos 1 monitor independente (com dado fresco) aponta
+// como fora do ar/instável — pedido do usuário: basta um acusar (o Monitor
+// Nacional já acusou sozinho uma queda real); "lento" não conta como problema.
 // "desde" usa o início MAIS RECENTE entre os monitores que concordam — assim a
 // duração mostrada é "há pelo menos X", nunca exagerada por um monitor só.
 function problemasPorConsenso(monitores) {
@@ -246,7 +246,7 @@ function problemasPorConsenso(monitores) {
     const ruins = monitores.filter(
       (m) => m.documento === codigo && monitorEstaFresco(m) && (m.estado === "fora" || m.estado === "instavel")
     );
-    if (ruins.length < 2) continue;
+    if (ruins.length < 1) continue;
 
     const inicios = ruins.map((m) => m.estado_desde).filter(Boolean).map((d) => new Date(d).getTime());
     const comOrientacao = ruins.find((m) => m.orientacao);
@@ -567,7 +567,7 @@ async function atualizarStatusGeral(problemas) {
     const problemaOficial = disp.some((d) => d.cor !== "verde");
     // A página oficial demora a refletir quedas (já mostrou tudo verde com a
     // NF-e da BA fora do ar há quase um dia), então os monitores independentes
-    // também contam — com consenso de pelo menos 2 deles por documento.
+    // também contam — basta 1 deles acusar problema no documento.
     const temProblema = problemaOficial || problemas.length > 0;
     bolinha.className = "bolinha " + (temProblema ? "problema" : "ok");
     const resumoProblemas = problemas
