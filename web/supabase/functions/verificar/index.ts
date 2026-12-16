@@ -512,6 +512,7 @@ const VAPID_ASSUNTO = Deno.env.get("VAPID_SUBJECT") ?? "https://verificador.rafa
 const VALIDADE_MONITOR_MS = 10 * 60 * 1000;
 
 const ROTULO_DOCUMENTO: Record<Documento, string> = { NFe: "NF-e", NFCe: "NFC-e", CTe: "CT-e", MDFe: "MDF-e" };
+const DOCUMENTOS_COM_ALERTA: Documento[] = ["NFe", "NFCe"];
 
 function formatarDuracao(ms: number): string {
   const minutos = Math.max(1, Math.round(ms / 60000));
@@ -585,7 +586,9 @@ async function avaliarAlertas(resultado: Resultado) {
   }
 
   const agora = Date.now();
-  for (const documento of Object.keys(ROTULO_DOCUMENTO) as Documento[]) {
+  // Só NF-e e NFC-e geram alerta (pedido do usuário); CT-e e MDF-e continuam
+  // aparecendo no site, mas não notificam.
+  for (const documento of DOCUMENTOS_COM_ALERTA) {
     const recentes = ((monitores ?? []) as LinhaMonitorGravada[]).filter(
       (m) => m.documento === documento && agora - new Date(m.verificado_em).getTime() <= VALIDADE_MONITOR_MS,
     );

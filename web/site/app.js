@@ -341,7 +341,7 @@ async function atualizarBotaoAlertas() {
   if (inscricao) {
     botao.textContent = "🔕 Desativar alertas";
     botao.classList.add("ativo");
-    texto.textContent = "✅ Alertas ativos neste navegador: você será avisado quando a Sefaz cair e quando voltar, mesmo com o site fechado.";
+    texto.textContent = "✅ Alertas ativos neste navegador: você será avisado quando a NF-e ou a NFC-e da Bahia cair e quando voltar, mesmo com o site fechado.";
   } else if (Notification.permission === "denied") {
     botao.textContent = "🔔 Ativar alertas";
     botao.classList.remove("ativo");
@@ -349,7 +349,7 @@ async function atualizarBotaoAlertas() {
   } else {
     botao.textContent = "🔔 Ativar alertas";
     botao.classList.remove("ativo");
-    texto.textContent = "Receba um alerta no computador ou celular quando a Sefaz cair e quando voltar — mesmo com o site fechado.";
+    texto.textContent = "Receba um alerta no computador ou celular quando a NF-e ou a NFC-e da Bahia cair e quando voltar — mesmo com o site fechado.";
   }
 }
 
@@ -588,11 +588,20 @@ async function atualizarStatusGeral(problemas) {
       ultimaVerificacao.textContent = `Última verificação: ${hora}`;
     }
 
-    // Com os alertas push ativos, o aviso já chega pelo servidor — não duplica.
-    if (problemaConhecido !== null && temProblema && !problemaConhecido && !alertasPushAtivos) {
-      notificar("Verificador Coala — instabilidade na Sefaz", "Foi detectado um problema de disponibilidade para a Bahia.");
+    // Notificação só para NF-e e NFC-e (pedido do usuário) — CT-e/MDF-e
+    // continuam no site, mas não notificam. A linha oficial "NFe / NFCe" é a
+    // da Sefaz-BA (NF-e).
+    const problemasNotificaveis = problemas.filter((p) => p.codigo === "NFe" || p.codigo === "NFCe").map((p) => p.rotulo);
+    if (disp.some((d) => d.documento === "NFe / NFCe" && d.cor !== "verde") && !problemasNotificaveis.includes("NF-e")) {
+      problemasNotificaveis.push("NF-e");
     }
-    problemaConhecido = temProblema;
+    const temProblemaNotificavel = problemasNotificaveis.length > 0;
+
+    // Com os alertas push ativos, o aviso já chega pelo servidor — não duplica.
+    if (problemaConhecido !== null && temProblemaNotificavel && !problemaConhecido && !alertasPushAtivos) {
+      notificar("Verificador Coala — instabilidade na Sefaz", `Problema detectado na Bahia: ${problemasNotificaveis.join(" e ")}.`);
+    }
+    problemaConhecido = temProblemaNotificavel;
   } catch {
     bolinha.className = "bolinha";
     texto.textContent = "Sem dados";

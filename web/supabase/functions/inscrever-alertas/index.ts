@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
       { endpoint: corpo.endpoint, keys: { p256dh, auth } },
       JSON.stringify({
         titulo: "✅ Alertas do Verificador Coala ativados",
-        corpo: "Você será avisado aqui quando a Sefaz cair e quando voltar, mesmo com o site fechado.",
+        corpo: "Você será avisado aqui quando a NF-e ou a NFC-e da Bahia cair e quando voltar, mesmo com o site fechado.",
         tag: "boas-vindas",
         url: "/",
       }),
