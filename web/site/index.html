@@ -65,6 +65,10 @@
     <section id="secao-status" class="secao">
       <div class="cartao">
         <h2>Monitores independentes <small>(Sefaz-BA — consultam o webservice de autorização de verdade, verificado a cada ~2 min)</small></h2>
+        <div class="linha-alertas">
+          <span class="texto-apagado" id="textoAlertas">Receba um alerta no computador ou celular quando a Sefaz cair e quando voltar — mesmo com o site fechado.</span>
+          <button class="botao-alertas" id="botaoAlertas" type="button">🔔 Ativar alertas</button>
+        </div>
         <div id="orientacaoIncidentes" class="orientacao-incidentes oculta"></div>
         <table class="tabela-monitores" id="tabelaMonitores">
           <thead>
@@ -86,6 +90,8 @@
         <button class="aba-doc ativa" data-doc="NFe">NFe</button>
         <button class="aba-doc" data-doc="NFCe">NFCe</button>
         <button class="aba-doc" data-doc="CTe">CTe</button>
+        <button class="aba-doc" data-doc="MDFe">MDFe</button>
+        <button class="aba-doc" data-doc="NFSe">NFSe</button>
         <button class="aba-doc-historico" id="botaoHistoricoInstabilidade" type="button">📋 Histórico de Instabilidade</button>
       </div>
 
@@ -100,6 +106,7 @@
 
       <div class="cartao">
         <h2>Tempo de resposta do webservice <small>(amostrado a cada ~2 min)</small></h2>
+        <p class="texto-apagado servidor-medido" id="servidorMedido"></p>
         <div class="legenda-grafico">
           <span class="legenda-item"><span class="legenda-cor" style="background:#5eb1fa"></span>Normal: até 2s</span>
           <span class="legenda-item"><span class="legenda-cor" style="background:#e6c83c"></span>Lento: até 5s</span>
@@ -203,6 +210,8 @@
             <option value="NFe">NFe</option>
             <option value="NFCe">NFCe</option>
             <option value="CTe">CTe</option>
+            <option value="MDFe">MDFe</option>
+            <option value="NFSe">NFSe</option>
           </select>
         </label>
         <label>Tipo de instabilidade

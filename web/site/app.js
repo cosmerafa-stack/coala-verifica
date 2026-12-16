@@ -108,7 +108,22 @@ document.querySelectorAll(".aba-doc").forEach((botao) => {
 
 // ---------- seção status Sefaz ----------
 
-const DOCUMENTO_OFICIAL_POR_ABA = { NFe: "NFe / NFCe", NFCe: "NFe / NFCe", CTe: "CTe" };
+// Linha da página oficial de disponibilidade (nfe/cte.fazenda.gov.br) que
+// corresponde a cada aba. NFC-e, MDF-e e NFS-e da Bahia não têm disponibilidade
+// oficial publicada (a NFC-e e o MDF-e são da SVRS, cujo portal só lista
+// endereços; a NFS-e Nacional não tem painel) — antes a aba NFC-e mostrava a
+// linha da NF-e por engano.
+const DOCUMENTO_OFICIAL_POR_ABA = { NFe: "NFe / NFCe", NFCe: null, CTe: "CTe", MDFe: null, NFSe: null };
+
+// Servidor que a nossa medição de tempo de resposta consulta em cada aba —
+// sempre o que realmente autoriza aquele documento pra Bahia.
+const SERVIDOR_MEDIDO_POR_ABA = {
+  NFe: "Sefaz-BA (nfe.sefaz.ba.gov.br) — autorizador da NF-e na Bahia",
+  NFCe: "SVRS (nfce.svrs.rs.gov.br) — autorizador da NFC-e na Bahia",
+  CTe: "SVRS (cte.svrs.rs.gov.br) — autorizador do CT-e na Bahia",
+  MDFe: "SVRS (mdfe.svrs.rs.gov.br) — autorizador do MDF-e em todo o país",
+  NFSe: "Sefin Nacional (sefin.nfse.gov.br) — Ambiente Nacional da NFS-e",
+};
 const NIVEL_PARA_Y = { Normal: 1, Lento: 2, MuitoLento: 3, Timeout: 4, Erro: 5 };
 const COR_NIVEL = {
   Normal: "#5eb1fa",
@@ -120,14 +135,21 @@ const COR_NIVEL = {
 
 async function carregarStatus() {
   const nomeOficial = DOCUMENTO_OFICIAL_POR_ABA[documentoAtivo];
+  document.getElementById("servidorMedido").textContent = `Servidor medido: ${SERVIDOR_MEDIDO_POR_ABA[documentoAtivo]}`;
 
-  try {
-    const servicos = await supabaseGet(
-      `disponibilidade_oficial?documento=eq.${encodeURIComponent(nomeOficial)}&select=*&order=verificado_em.desc&limit=30`
-    );
-    preencherTabelaServicos(servicos);
-  } catch (e) {
-    console.error(e);
+  if (!nomeOficial) {
+    const alvo = { NFCe: "a NFC-e da Bahia", MDFe: "o MDF-e da Bahia", NFSe: "a NFS-e Nacional" }[documentoAtivo] || documentoAtivo;
+    document.querySelector("#tabelaServicos tbody").innerHTML =
+      `<tr><td colspan="2" class="texto-apagado">Não existe disponibilidade oficial publicada para ${alvo}. Use os monitores independentes (acima) e o tempo de resposta (abaixo).</td></tr>`;
+  } else {
+    try {
+      const servicos = await supabaseGet(
+        `disponibilidade_oficial?documento=eq.${encodeURIComponent(nomeOficial)}&select=*&order=verificado_em.desc&limit=30`
+      );
+      preencherTabelaServicos(servicos);
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   try {
@@ -268,6 +290,106 @@ function preencherOrientacao(problemas) {
     caixa.append(titulo, oQueFazer, fonte);
   }
 }
+
+// ---------- alertas push (funcionam com o site fechado) ----------
+// O navegador se inscreve num serviço de push (Google/Mozilla/Apple/Microsoft)
+// e a inscrição é guardada pela Edge Function "inscrever-alertas". Quando a
+// Edge Function "verificar" detecta queda ou volta, envia o alerta, que o
+// sw.js mostra como notificação mesmo sem nenhuma aba do site aberta.
+
+let alertasPushAtivos = false;
+const URL_INSCRICAO_ALERTAS = `${SUPABASE_URL}/functions/v1/inscrever-alertas`;
+
+function base64UrlParaBytes(base64Url) {
+  const base64 = (base64Url + "=".repeat((4 - (base64Url.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+}
+
+function suportaAlertasPush() {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && Boolean(VAPID_PUBLIC_KEY);
+}
+
+async function inscricaoAtual() {
+  const registro = await navigator.serviceWorker.getRegistration("/");
+  return registro ? await registro.pushManager.getSubscription() : null;
+}
+
+async function enviarInscricao(metodo, inscricao) {
+  const resp = await fetch(URL_INSCRICAO_ALERTAS, {
+    method: metodo,
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify(inscricao.toJSON()),
+  });
+  if (!resp.ok) throw new Error(`Erro ${resp.status} ao ${metodo === "POST" ? "ativar" : "desativar"} os alertas`);
+}
+
+async function atualizarBotaoAlertas() {
+  const botao = document.getElementById("botaoAlertas");
+  const texto = document.getElementById("textoAlertas");
+  if (!suportaAlertasPush()) {
+    botao.hidden = true;
+    texto.textContent = VAPID_PUBLIC_KEY
+      ? "Este navegador não suporta alertas push. No iPhone, adicione o site à Tela de Início primeiro."
+      : "Alertas push ainda não configurados.";
+    return;
+  }
+
+  const inscricao = await inscricaoAtual();
+  alertasPushAtivos = Boolean(inscricao);
+  botao.hidden = false;
+  botao.disabled = false;
+  if (inscricao) {
+    botao.textContent = "🔕 Desativar alertas";
+    botao.classList.add("ativo");
+    texto.textContent = "✅ Alertas ativos neste navegador: você será avisado quando a Sefaz cair e quando voltar, mesmo com o site fechado.";
+  } else if (Notification.permission === "denied") {
+    botao.textContent = "🔔 Ativar alertas";
+    botao.classList.remove("ativo");
+    texto.textContent = "As notificações deste site estão bloqueadas no navegador. Libere no ícone de cadeado ao lado do endereço e tente de novo.";
+  } else {
+    botao.textContent = "🔔 Ativar alertas";
+    botao.classList.remove("ativo");
+    texto.textContent = "Receba um alerta no computador ou celular quando a Sefaz cair e quando voltar — mesmo com o site fechado.";
+  }
+}
+
+document.getElementById("botaoAlertas").addEventListener("click", async () => {
+  const botao = document.getElementById("botaoAlertas");
+  const texto = document.getElementById("textoAlertas");
+  botao.disabled = true;
+  try {
+    const existente = await inscricaoAtual();
+    if (existente) {
+      await enviarInscricao("DELETE", existente).catch(() => {}); // remove no servidor mesmo se falhar aqui
+      await existente.unsubscribe();
+    } else {
+      const permissao = await Notification.requestPermission();
+      if (permissao !== "granted") {
+        await atualizarBotaoAlertas();
+        return;
+      }
+      const registro = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      const nova = await registro.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64UrlParaBytes(VAPID_PUBLIC_KEY),
+      });
+      try {
+        await enviarInscricao("POST", nova);
+      } catch (e) {
+        await nova.unsubscribe(); // não deixa inscrição "fantasma" que o servidor não conhece
+        throw e;
+      }
+    }
+    await atualizarBotaoAlertas();
+  } catch (e) {
+    console.error(e);
+    botao.disabled = false;
+    texto.textContent = `Não foi possível concluir: ${e.message}. Tente de novo em instantes.`;
+  }
+});
+
+atualizarBotaoAlertas();
 
 // ---------- aviso de coleta parada ----------
 // Se a coleta automática parar (GitHub Actions ou pg_cron), o site seguiria
@@ -466,7 +588,8 @@ async function atualizarStatusGeral(problemas) {
       ultimaVerificacao.textContent = `Última verificação: ${hora}`;
     }
 
-    if (problemaConhecido !== null && temProblema && !problemaConhecido) {
+    // Com os alertas push ativos, o aviso já chega pelo servidor — não duplica.
+    if (problemaConhecido !== null && temProblema && !problemaConhecido && !alertasPushAtivos) {
       notificar("Verificador Coala — instabilidade na Sefaz", "Foi detectado um problema de disponibilidade para a Bahia.");
     }
     problemaConhecido = temProblema;

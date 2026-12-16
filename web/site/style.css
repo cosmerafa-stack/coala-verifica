@@ -68,6 +68,23 @@
 .orientacao-incidentes strong { color: var(--vermelho); }
 .orientacao-incidentes .fonte-orientacao { color: var(--texto-apagado); font-size: 0.8rem; }
 
+.linha-alertas { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; font-size: 0.85rem; }
+.botao-alertas {
+  background: var(--fundo-cartao-alt);
+  border: 1px solid var(--destaque);
+  color: var(--destaque);
+  padding: 7px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.botao-alertas:hover { background: var(--destaque); color: var(--fundo); }
+.botao-alertas.ativo { border-color: var(--texto-apagado); color: var(--texto-apagado); }
+.botao-alertas:disabled { opacity: 0.6; cursor: default; }
+
+.servidor-medido { margin: -4px 0 10px; font-size: 0.8rem; }
+
 .aviso-fonte-oficial { margin: -4px 0 10px; font-size: 0.8rem; color: var(--amarelo); }
 
 body {

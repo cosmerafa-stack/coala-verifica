@@ -498,6 +498,137 @@ async function verificarMonitoresExternos(resultado: Resultado) {
   );
 }
 
+// ---------- alertas push (queda / volta) ----------
+//
+// Mesma regra do site: um documento está com problema quando pelo menos 2
+// monitores independentes, com leitura recente, dizem fora/instável. Só avisa
+// na MUDANÇA de estado (guardada em alertas_estado), não a cada 2 min.
+// "Voltou" exige 2 monitores recentes dizendo OK/lento — se os monitores só
+// pararam de responder, não é volta, é falta de dado, e não avisa nada.
+
+const VAPID_PUBLICA = Deno.env.get("VAPID_PUBLIC_KEY");
+const VAPID_PRIVADA = Deno.env.get("VAPID_PRIVATE_KEY");
+const VAPID_ASSUNTO = Deno.env.get("VAPID_SUBJECT") ?? "https://verificador.rafaelcosme.com";
+const VALIDADE_MONITOR_MS = 10 * 60 * 1000;
+
+const ROTULO_DOCUMENTO: Record<Documento, string> = { NFe: "NF-e", NFCe: "NFC-e", CTe: "CT-e", MDFe: "MDF-e" };
+
+function formatarDuracao(ms: number): string {
+  const minutos = Math.max(1, Math.round(ms / 60000));
+  if (minutos < 60) return `${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 48) return minutos % 60 ? `${horas} h ${minutos % 60} min` : `${horas} h`;
+  return `${Math.floor(horas / 24)} dias`;
+}
+
+function horaBahia(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Bahia", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+interface Inscricao {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+async function enviarParaTodos(mensagem: { titulo: string; corpo: string; tag: string }, resultado: Resultado) {
+  const { default: webpush } = await import("npm:web-push@3.6.7");
+  webpush.setVapidDetails(VAPID_ASSUNTO, VAPID_PUBLICA!, VAPID_PRIVADA!);
+
+  const { data: inscricoes, error } = await supabase.from("push_inscricoes").select("endpoint,p256dh,auth");
+  if (error) {
+    resultado.erros.push(`alertas: leitura das inscrições: ${error.message}`);
+    return;
+  }
+
+  const payload = JSON.stringify({ ...mensagem, url: "/" });
+  await Promise.all(
+    ((inscricoes ?? []) as Inscricao[]).map(async (i) => {
+      try {
+        await webpush.sendNotification({ endpoint: i.endpoint, keys: { p256dh: i.p256dh, auth: i.auth } }, payload, { TTL: 3600 });
+        await supabase.from("push_inscricoes").update({ ultimo_envio_em: new Date().toISOString() }).eq("endpoint", i.endpoint);
+      } catch (ex) {
+        const status = (ex as { statusCode?: number }).statusCode;
+        // 404/410: o navegador cancelou a inscrição (desativou, limpou dados) — remove.
+        if (status === 404 || status === 410) {
+          await supabase.from("push_inscricoes").delete().eq("endpoint", i.endpoint);
+        } else {
+          resultado.erros.push(`alertas: envio falhou (${status ?? (ex as Error).message})`);
+        }
+      }
+    }),
+  );
+}
+
+interface LinhaMonitorGravada {
+  fonte: string;
+  documento: Documento;
+  estado: EstadoMonitor;
+  verificado_em: string;
+  estado_desde: string | null;
+  orientacao: string | null;
+}
+
+async function avaliarAlertas(resultado: Resultado) {
+  if (!VAPID_PUBLICA || !VAPID_PRIVADA) {
+    resultado.erros.push("alertas: chaves VAPID não configuradas");
+    return;
+  }
+
+  const [{ data: monitores, error: erroMonitores }, { data: estados, error: erroEstados }] = await Promise.all([
+    supabase.from("monitores_externos").select("fonte,documento,estado,verificado_em,estado_desde,orientacao"),
+    supabase.from("alertas_estado").select("documento,em_problema,desde"),
+  ]);
+  if (erroMonitores || erroEstados) {
+    resultado.erros.push(`alertas: leitura: ${(erroMonitores ?? erroEstados)!.message}`);
+    return;
+  }
+
+  const agora = Date.now();
+  for (const documento of Object.keys(ROTULO_DOCUMENTO) as Documento[]) {
+    const recentes = ((monitores ?? []) as LinhaMonitorGravada[]).filter(
+      (m) => m.documento === documento && agora - new Date(m.verificado_em).getTime() <= VALIDADE_MONITOR_MS,
+    );
+    const ruins = recentes.filter((m) => m.estado === "fora" || m.estado === "instavel");
+    const bons = recentes.filter((m) => m.estado === "ok" || m.estado === "lento");
+
+    let emProblema: boolean;
+    if (ruins.length >= 2) emProblema = true;
+    else if (bons.length >= 2) emProblema = false;
+    else continue; // dado insuficiente — não decide nada nesta rodada
+
+    const anterior = (estados ?? []).find((e) => e.documento === documento);
+    const agoraIso = new Date().toISOString();
+
+    if (!anterior) {
+      // Primeira vez: só registra o estado atual, sem notificar.
+      await supabase.from("alertas_estado").insert({ documento, em_problema: emProblema, desde: agoraIso });
+      continue;
+    }
+    if (anterior.em_problema === emProblema) continue;
+
+    await supabase.from("alertas_estado").update({ em_problema: emProblema, desde: agoraIso, atualizado_em: agoraIso }).eq("documento", documento);
+
+    const rotulo = ROTULO_DOCUMENTO[documento];
+    if (emProblema) {
+      const fora = ruins.some((m) => m.estado === "fora");
+      const orientacao = ruins.find((m) => m.orientacao)?.orientacao;
+      await enviarParaTodos({
+        titulo: `⚠️ ${rotulo} ${fora ? "fora do ar" : "instável"} na Bahia`,
+        corpo: `Confirmado por ${ruins.map((m) => m.fonte).join(" e ")}.${orientacao ? " " + orientacao : ""}`,
+        tag: `alerta-${documento}`,
+      }, resultado);
+    } else {
+      const duracao = anterior.desde ? ` Ficou com problema por ${formatarDuracao(agora - new Date(anterior.desde).getTime())} (desde ${horaBahia(anterior.desde)}).` : "";
+      await enviarParaTodos({
+        titulo: `✅ ${rotulo} voltou ao normal na Bahia`,
+        corpo: `Confirmado por ${bons.map((m) => m.fonte).join(" e ")}.${duracao}`,
+        tag: `alerta-${documento}`,
+      }, resultado);
+    }
+  }
+}
+
 // ---------- throttle ----------
 
 // Essa function é pública (verify_jwt=false, precisa ser chamada pelo pg_cron
@@ -564,6 +695,12 @@ Deno.serve(async (req) => {
   // Primeiro (e mais rápido): status de disponibilidade é o que mais importa
   // estar fresco; as notas técnicas abaixo dependem de sites mais lentos.
   await verificarMonitoresExternos(resultado);
+  try {
+    await avaliarAlertas(resultado);
+  } catch (ex) {
+    // Falha nos alertas nunca pode impedir o resto da verificação.
+    resultado.erros.push(`alertas: ${(ex as Error).message}`);
+  }
   await verificarMdfe(resultado);
   await verificarNfse(resultado);
   await verificarSped(resultado);

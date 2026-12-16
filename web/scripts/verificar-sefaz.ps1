@@ -409,9 +409,16 @@ Verificar-Tecnospeed $agoraUtc
 Verificar-Disponibilidade "NFe / NFCe" "https://www.nfe.fazenda.gov.br/portal/disponibilidade.aspx" "BA"
 Verificar-Disponibilidade "CTe" "https://www.cte.fazenda.gov.br/portal/disponibilidade.aspx" "SVRS"
 
+# Cada documento no servidor que REALMENTE o autoriza na Bahia: NF-e é da
+# própria Sefaz-BA; NFC-e, CT-e e MDF-e são da SVRS (Sefaz Virtual do RS).
+# A NFC-e era medida no servidor da NF-e da BA por engano — o gráfico de NFC-e
+# repetia o da NF-e (na queda de 11-14/12 mostrou NFC-e "fora" sem ela ter caído).
+# NFS-e: webservice do Ambiente Nacional (Sefin Nacional).
 Verificar-Resposta "NFe" "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx"
-Verificar-Resposta "NFCe" "https://nfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx"
+Verificar-Resposta "NFCe" "https://nfce.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"
 Verificar-Resposta "CTe" "https://cte.svrs.rs.gov.br/ws/CTeStatusServicoV4/CTeStatusServicoV4.asmx"
+Verificar-Resposta "MDFe" "https://mdfe.svrs.rs.gov.br/ws/MDFeStatusServico/MDFeStatusServico.asmx"
+Verificar-Resposta "NFSe" "https://sefin.nfse.gov.br/SefinNacional/"
 
 Verificar-ListaConteudo "NFe/NFCe" "https://www.nfe.fazenda.gov.br/portal/" "https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=04BIflQt1aY=" "notas_tecnicas" $true ([ref]$totalNotas)
 Verificar-ListaConteudo "CTe" "https://www.cte.fazenda.gov.br/portal/" "https://www.cte.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=Y0nErnoZpsg=" "notas_tecnicas" $false ([ref]$totalNotas)
